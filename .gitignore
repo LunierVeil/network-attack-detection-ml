@@ -1,0 +1,28 @@
+# .gitignore
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+
+# Данные и артефакты
+data/*.csv
+data/*.parquet
+data/*.pkl
+models/
+reports/
+logs/
+*.log
+
+# Виртуальное окружение
+venv/
+.env
+.idea/
+.vscode/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db

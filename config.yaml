@@ -1,0 +1,548 @@
+paths:
+  raw_data:
+    root: data/raw/
+    cic_ddos_2019: data/raw/cic_ddos_2019/
+    cic_ids_2017_pcap: data/raw/cic_ids_2017_pcap/
+  processed:
+    train: data/processed/train/
+    test: data/processed/test/
+  data_paths:
+    x_train: data/processed/train/X_train.parquet
+    y_train: data/processed/train/y_train.parquet
+    x_test: data/processed/test/X_test.parquet
+    y_test: data/processed/test/y_test.parquet
+  models:
+    xgboost: models/xgboost/
+    lightgbm: models/lightgbm/
+    catboost: models/catboost/model.cbm
+    random_forest: models/random_forest/
+  reports:
+    xgboost: reports/xgboost/
+    lightgbm: reports/lightgbm/
+    catboost: reports/catboost/
+    random_forest: reports/random_forest/
+# --- Настройки предобработки ---
+preprocessing:
+  balance_classes: true
+  smote_ratio:
+    0: 1865867 # BENIGN
+    1: 4056809 # DrDoS_DNS
+    2: 1743944 # DrDoS_LDAP
+    3: 962113 # DrDoS_NTP
+    4: 3913200 # Syn
+    5: 100000 # DDoS
+    6: 100000 # Bot
+    7: 100000 # FTP-Patator
+    8: 100000 # SSH-Patator
+    9: 100000 # DoS slowloris
+    10: 100000 # DoS Slowhttptest
+    11: 184858 # DoS Hulk
+    12: 100000 # DoS GoldenEye
+    13: 100000 # Heartbleed
+    14: 127144 # PortScan
+    15: 100000 # UDPLag
+    16: 89980 # UDP
+    17: 100000 # Web Attack
+    18: 100000 # Infiltration
+  undersample_ratio:
+    0: 300000 # BENIGN
+    1: 300000 # DrDoS_DNS
+    2: 300000 # DrDoS_LDAP
+    3: 200000 # DrDoS_NTP
+    4: 300000 # Syn
+    5: 50000 # DDoS
+    11: 50000 # DoS Hulk
+  test_size: 0.2
+  random_state: 42
+  drop_duplicates: false
+  use_parquet: true
+
+# --- Настройки обучения ---
+training:
+  catboost:
+    task_type: GPU
+    devices: "0"
+    num_class: 19
+    iterations: 500
+    depth: 6
+    learning_rate: 0.1
+    random_seed: 42
+    verbose: 100
+    early_stopping_rounds: 50
+    batch_size: 4096
+  xgboost:
+    num_class: 19
+    max_depth: 7
+    learning_rate: 0.1
+    n_estimators: 1000
+    min_child_weight: 50
+    gamma: 0
+    subsample: 0.8
+    colsample_bytree: 0.8
+    colsample_bylevel: 0.8
+    reg_lambda: 1.0
+    reg_alpha: 1.0
+    device: "cuda"
+    random_state: 42
+    verbosity: 2
+  lightgbm:
+    device: cpu
+    objective: multiclass
+    num_class: 19
+    max_depth: 8
+    learning_rate: 0.05
+    n_estimators: 1000
+    random_state: 42
+    verbose: 1
+    early_stopping_round: 100
+    class_weight: null
+    num_leaves: 70
+    min_gain_to_split: 0.1
+    min_data_in_leaf: 50
+    lambda_l1: 0.1
+    lambda_l2: 0.1
+    force_row_wise: true
+    max_bin: 255
+    n_jobs: -1
+  random_forest:
+    n_estimators: 50
+    max_depth: 8
+    random_state: 42
+    n_jobs: -1
+    verbose: 1
+
+# --- Настройки тестирования ---
+testing:
+  metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1_score
+    - confusion_matrix
+    - classification_report
+    - log_loss
+    - balanced_accuracy
+    - macro_precision
+    - macro_recall
+    - macro_f1
+    - weighted_precision
+    - weighted_recall
+    - weighted_f1
+  output_formats:
+    - yaml
+    - json
+    - html
+  xgboost:
+    metrics_path: reports/xgboost/test_metrics.yaml
+    confusion_matrix_path: reports/xgboost/confusion_matrix.png
+    feature_importance_path: reports/xgboost/feature_importance.png
+    detailed_report: reports/xgboost/classification_report.html
+    device: cuda
+    batch_size: 4096
+  lightgbm:
+    metrics_path: reports/lightgbm/test_metrics.yaml
+    confusion_matrix_path: reports/lightgbm/confusion_matrix.png
+    feature_importance_path: reports/lightgbm/feature_importance.png
+    detailed_report: reports/lightgbm/classification_report.html
+    device: cpu
+    eval_batch_size: 4096
+  catboost:
+    metrics_path: reports/catboost/test_metrics.yaml
+    confusion_matrix_path: reports/catboost/confusion_matrix.png
+    feature_importance_path: reports/catboost/feature_importance.png
+    detailed_report: reports/catboost/classification_report.html
+    task_type: GPU
+    devices: "0"
+    prediction_batch_size: 2048
+  random_forest:
+    metrics_path: reports/random_forest/test_metrics.yaml
+    confusion_matrix_path: reports/random_forest/confusion_matrix.png
+    feature_importance_path: reports/random_forest/feature_importance.png
+    detailed_report: reports/random_forest/classification_report.html
+    device: cpu
+    batch_size: 8192
+  common:
+    save_plots: true
+    plot_format: "png"
+    save_raw_predictions: true
+    save_prediction_proba: true
+    output_formats: ["yaml", "json", "html"]
+    save_feature_importance: true
+    top_k_features: 20
+    average_method: "weighted"
+    generate_classification_report: true
+
+# --- Признаки и метки ---
+features:
+  categorical_features: ["Protocol"]
+  common_features:
+    - Min Packet Length
+    - Init Win bytes forward
+    - Init Win bytes backward
+    - Inbound/Outbound Ratio
+    - Total Length of Bwd Packets
+    - Protocol
+    - Flow Bytes/s
+    - Fwd Packet Length Std
+    - Fwd Packet Length Max
+    - Flow IAT Mean
+    - Bwd Packet Length Min
+    - Total Length of Fwd Packets
+    - Bwd IAT Min
+    - PSH Flag Count
+    - act data pkt fwd
+    - Fwd IAT Std
+    - Flow IAT Max
+    - min seg size forward
+    - SYN Flag Count
+    - Flow Duration
+    - Fwd IAT Min
+    - Bwd IAT Total
+    - Flow IAT Min
+    - Fwd Packet Length Mean
+    - Bwd Packet Length Std
+    - Average Packet Size
+    - Flow IAT Std
+    - Bwd Packet Length Mean
+    - Fwd Header Length
+    - URG Flag Count
+    - Max Packet Length
+    - Fwd Packet Length Min
+    - Bwd Header Length
+    - Fwd Packets/s
+    - Packet Length Mean
+    - Packet Length Variance
+    - Total Backward Packets
+    - Fwd IAT Mean
+    - FIN Flag Count
+    - CWE Flag Count
+    - Active Min
+    - Fwd IAT Max
+    - Fwd IAT Total
+    - Bwd IAT Max
+    - Flow Packets/s
+    - Idle Std
+    - Bwd IAT Mean
+    - Idle Mean
+    - Down/Up Ratio
+    - Total Fwd Packets
+    - Packet Length Std
+    - ACK Flag Count
+    - Active Std
+    - Packet Frequency
+    - Bwd Packet Length Max
+    - Subflow Fwd Bytes
+    - Active Mean
+    - Active Max
+    - Idle Min
+    - Idle Max
+    - RST Flag Count
+    - ECE Flag Count
+    - Bwd Packets/s
+  label_mapping:
+    BENIGN: 0
+    DrDoS_DNS: 1
+    DrDoS_LDAP: 2
+    DrDoS_NTP: 3
+    Syn: 4
+    DDoS: 5
+    Bot: 6
+    FTP-Patator: 7
+    SSH-Patator: 8
+    DoS slowloris: 9
+    DoS Slowhttptest: 10
+    DoS Hulk: 11
+    DoS GoldenEye: 12
+    Heartbleed: 13
+    PortScan: 14
+    UDPLag: 15
+    UDP: 16
+    Web Attack: 17
+    Infiltration: 18
+  # --- Маппинг признаков ---
+  feature_mapping:
+    Min Packet Length:
+      - Min Packet Length
+      - min_packet_length
+    Init Win bytes forward:
+      - Init Win bytes forward
+      - init_win_bytes_forward
+      - Init_Win_bytes_forward
+    Init Win bytes backward:
+      - Init Win bytes backward
+      - init_win_bytes_backward
+      - Init_Win_bytes_backward
+    Inbound/Outbound Ratio:
+      - Inbound/Outbound Ratio
+      - inbound_outbound_ratio
+    Bwd Packets/s:
+      - Bwd Packets/s
+      - bwd_packets_s
+      - Bwd_Packets/s
+      - Bwd Packets per Second
+      - bwd_packets_per_s
+      - Bwd_Packets_per_s
+    Total Length of Bwd Packets:
+      - Total Length of Bwd Packets
+      - total_length_of_bwd_packets
+      - Total_Length_of_Bwd_Packets
+    Protocol:
+      - Protocol
+      - protocol
+    Flow Bytes/s:
+      - Flow Bytes/s
+      - flow_bytes_s
+      - Flow_Bytes/s
+    Fwd Packet Length Std:
+      - Fwd Packet Length Std
+      - fwd_packet_length_std
+      - Fwd_Packet_Length_Std
+    Fwd Packet Length Max:
+      - Fwd Packet Length Max
+      - fwd_packet_length_max
+      - Fwd_Packet_Length_Max
+    Flow IAT Mean:
+      - Flow IAT Mean
+      - flow_iat_mean
+      - Flow_IAT_Mean
+    Bwd Packet Length Min:
+      - Bwd Packet Length Min
+      - bwd_packet_length_min
+      - Bwd_Packet_Length_Min
+    Total Length of Fwd Packets:
+      - Total Length of Fwd Packets
+      - total_length_of_fwd_packets
+      - Total_Length_of_Fwd_Packets
+    Bwd IAT Min:
+      - Bwd IAT Min
+      - bwd_iat_min
+      - Bwd_IAT_Min
+    PSH Flag Count:
+      - PSH Flag Count
+      - psh_flag_count
+      - PSH_Flag_Count
+    act data pkt fwd:
+      - act data pkt fwd
+      - act_data_pkt_fwd
+      - Active_Data_Packets_Fwd
+    Fwd IAT Std:
+      - Fwd IAT Std
+      - fwd_iat_std
+      - Fwd_IAT_Std
+    Flow IAT Max:
+      - Flow IAT Max
+      - flow_iat_max
+      - Flow_IAT_Max
+    min seg size forward:
+      - min seg size forward
+      - min_seg_size_forward
+      - Min_Segment_Size_Forward
+    SYN Flag Count:
+      - SYN Flag Count
+      - syn_flag_count
+      - SYN_Flag_Count
+    Flow Duration:
+      - Flow Duration
+      - flow_duration
+      - Flow_Duration
+    Fwd IAT Min:
+      - Fwd IAT Min
+      - fwd_iat_min
+      - Fwd_IAT_Min
+    Bwd IAT Total:
+      - Bwd IAT Total
+      - bwd_iat_total
+      - Bwd_IAT_Total
+    Flow IAT Min:
+      - Flow IAT Min
+      - flow_iat_min
+      - Flow_IAT_Min
+    Fwd Packet Length Mean:
+      - Fwd Packet Length Mean
+      - fwd_packet_length_mean
+      - Fwd_Packet_Length_Mean
+    Bwd Packet Length Std:
+      - Bwd Packet Length Std
+      - bwd_packet_length_std
+      - Bwd_Packet_Length_Std
+    Average Packet Size:
+      - Average Packet Size
+      - average_packet_size
+      - Avg_Packet_Size
+    Flow IAT Std:
+      - Flow IAT Std
+      - flow_iat_std
+      - Flow_IAT_Std
+    Bwd Packet Length Mean:
+      - Bwd Packet Length Mean
+      - bwd_packet_length_mean
+      - Bwd_Packet_Length_Mean
+    Fwd Header Length:
+      - Fwd Header Length
+      - fwd_header_length
+      - Fwd_Header_Length
+    URG Flag Count:
+      - URG Flag Count
+      - urg_flag_count
+      - URG_Flag_Count
+    Max Packet Length:
+      - Max Packet Length
+      - max_packet_length
+      - Max_Packet_Length
+    Fwd Packet Length Min:
+      - Fwd Packet Length Min
+      - fwd_packet_length_min
+      - Fwd_Packet_Length_Min
+    Bwd Header Length:
+      - Bwd Header Length
+      - bwd_header_length
+      - Bwd_Header_Length
+    Fwd Packets/s:
+      - Fwd Packets/s
+      - fwd_packets_s
+      - Fwd_Packets/s
+    Packet Length Mean:
+      - Packet Length Mean
+      - packet_length_mean
+      - Packet_Length_Mean
+    Packet Length Variance:
+      - Packet Length Variance
+      - packet_length_variance
+      - Packet_Length_Variance
+    Total Backward Packets:
+      - Total Backward Packets
+      - total_backward_packets
+      - Total_Backward_Packets
+    Fwd IAT Mean:
+      - Fwd IAT Mean
+      - fwd_iat_mean
+      - Fwd_IAT_Mean
+    FIN Flag Count:
+      - FIN Flag Count
+      - fin_flag_count
+      - FIN_Flag_Count
+    CWE Flag Count:
+      - CWE Flag Count
+      - cwe_flag_count
+      - CWE_Flag_Count
+    ECE Flag Count:
+      - ECE Flag Count
+      - ece_flag_count
+      - ECE_Flag_Count
+    Active Min:
+      - Active Min
+      - active_min
+      - Active_Min
+    Fwd IAT Max:
+      - Fwd IAT Max
+      - fwd_iat_max
+      - Fwd_IAT_Max
+    Fwd IAT Total:
+      - Fwd IAT Total
+      - fwd_iat_total
+      - Fwd_IAT_Total
+    Bwd IAT Max:
+      - Bwd IAT Max
+      - bwd_iat_max
+      - Bwd_IAT_Max
+    Flow Packets/s:
+      - Flow Packets/s
+      - flow_packets_s
+      - Flow_Packets/s
+    Idle Std:
+      - Idle Std
+      - idle_std
+      - Idle_Std
+    Bwd IAT Mean:
+      - Bwd IAT Mean
+      - bwd_iat_mean
+      - Bwd_IAT_Mean
+    Idle Mean:
+      - Idle Mean
+      - idle_mean
+      - Idle_Mean
+    Down/Up Ratio:
+      - Down/Up Ratio
+      - down_up_ratio
+      - Down_Up_Ratio
+    Total Fwd Packets:
+      - Total Fwd Packets
+      - total_fwd_packets
+      - Total_Fwd_Packets
+    Packet Length Std:
+      - Packet Length Std
+      - packet_length_std
+      - Packet_Length_Std
+    ACK Flag Count:
+      - ACK Flag Count
+      - ack_flag_count
+      - ACK_Flag_Count
+    Active Std:
+      - Active Std
+      - active_std
+      - Active_Std
+    Packet Frequency:
+      - Packet Frequency
+      - packet_frequency
+    Bwd Packet Length Max:
+      - Bwd Packet Length Max
+      - bwd_packet_length_max
+      - Bwd_Packet_Length_Max
+    Subflow Fwd Bytes:
+      - Subflow Fwd Bytes
+      - subflow_fwd_bytes
+      - Subflow_Fwd_Bytes
+    Active Mean:
+      - Active Mean
+      - active_mean
+      - Active_Mean
+    Active Max:
+      - Active Max
+      - active_max
+      - Active_Max
+    Idle Min:
+      - Idle Min
+      - idle_min
+      - Idle_Min
+    Idle Max:
+      - Idle Max
+      - idle_max
+      - Idle_Max
+    RST Flag Count:
+      - RST Flag Count
+      - rst_flag_count
+      - RST_Flag_Count
+    label:
+      - Label
+      - label
+      - class
+
+# --- Дополнительные настройки ---
+extra:
+  log_level: INFO
+  feature_importance_limit: 20
+
+columns_to_drop:
+  - flow_id
+  - source_ip
+  - destination_ip
+  - timestamp
+  - simillarhttp
+
+# --- Список файлов ---
+files:
+  cic_ddos_2019:
+    - DrDoS_DNS.csv
+    - DrDoS_LDAP.csv
+    - DrDoS_NTP.csv
+    - Syn.csv
+    - UDPLag.csv
+  cic_ids_2017:
+    - Friday-WorkingHours-Afternoon-DDoS.pcap_ISCX.csv
+    - Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv
+    - Friday-WorkingHours-Morning.pcap_ISCX.csv
+    - Monday-WorkingHours.pcap_ISCX.csv
+    - Thursday-WorkingHours-Afternoon-Infilteration.pcap_ISCX.csv
+    - Thursday-WorkingHours-Morning-WebAttacks.pcap_ISCX.csv
+    - Tuesday-WorkingHours.pcap_ISCX.csv
+    - Wednesday-workingHours.pcap_ISCX.csv

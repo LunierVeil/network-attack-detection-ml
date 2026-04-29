@@ -1,0 +1,351 @@
+import os
+import yaml
+import logging
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from catboost import CatBoostClassifier
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report,
+    log_loss,
+    balanced_accuracy_score,
+    roc_curve,
+    auc
+)
+from pathlib import Path
+import json
+import time
+
+# --- Настройка логирования ---
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger('CatBoost Tester')
+
+# --- Загрузка конфигурации ---
+config_path = os.path.join(os.path.dirname(__file__), 'config.yaml')
+try:
+    with open(config_path, "r") as f:
+        config = yaml.safe_load(f)
+        logger.info(f" Конфигурация успешно загружена из {config_path}")
+except FileNotFoundError:
+    logger.error(f"❌ Файл {config_path} не найден")
+    exit(1)
+except yaml.YAMLError as e:
+    logger.error(f"❌ Ошибка парсинга YAML: {e}")
+    exit(1)
+
+# --- Извлечение параметров из конфига ---
+try:
+    x_test_path = config["paths"]["data_paths"]["x_test"]
+    y_test_path = config["paths"]["data_paths"]["y_test"]
+    model_path = config["paths"]["models"]["catboost"]
+    report_dir = config["paths"]["reports"]["catboost"]
+    test_config = config["testing"]["catboost"]
+    metrics_config = config["testing"]["metrics"]
+    common_config = config["testing"]["common"]
+    label_mapping = config["features"]["label_mapping"]
+    inv_label_mapping = {v: k for k, v in label_mapping.items()}
+    batch_size = test_config.get("prediction_batch_size", 2048)
+    save_plots = common_config.get("save_plots", True)
+    plot_format = common_config.get("plot_format", "png")
+    save_raw = common_config.get("save_raw_predictions", False)
+    save_proba = common_config.get("save_prediction_proba", True)
+    output_formats = common_config.get("output_formats", ["txt", "yaml", "json", "html"])
+    save_feature_importance = common_config.get("save_feature_importance", True)
+    logger.info(" Параметры из конфига успешно загружены")
+except KeyError as e:
+    logger.error(f"❌ Отсутствует обязательный ключ в конфиге: {e}")
+    exit(1)
+
+# --- Создание директорий для отчетов ---
+os.makedirs(report_dir, exist_ok=True)
+for key in ["confusion_matrix_path", "feature_importance_path", "detailed_report"]:
+    path = Path(test_config[key]).parent
+    os.makedirs(path, exist_ok=True)
+
+# --- Загрузка тестовых данных ---
+try:
+    logger.info(f" Загрузка тестовых данных из {x_test_path} и {y_test_path}")
+    X_test = pd.read_parquet(x_test_path)
+    y_test = pd.read_parquet(y_test_path).squeeze()
+    logger.info(f" Загружено {X_test.shape[0]} тестовых образцов с {X_test.shape[1]} признаками")
+except Exception as e:
+    logger.error(f"❌ Ошибка загрузки тестовых данных: {e}")
+    exit(1)
+
+# --- Проверка наличия всех классов в тестовом наборе ---
+unique_classes = np.unique(y_test)
+logger.info(f" Обнаружены классы в тестовом наборе: {unique_classes}")
+if len(unique_classes) < len(label_mapping):
+    missing_classes = set(range(len(label_mapping))) - set(unique_classes)
+    logger.warning(f" Отсутствуют классы в тестовом наборе: {missing_classes}")
+
+# --- Загрузка модели ---
+try:
+    logger.info(f" Загрузка модели из {model_path}")
+    model = CatBoostClassifier()
+    model.load_model(model_path)
+    logger.info("✅ Модель успешно загружена")
+except Exception as e:
+    logger.error(f"❌ Ошибка загрузки модели: {e}")
+    exit(1)
+
+# --- Предсказания ---
+try:
+    logger.info(" Выполнение предсказаний")
+    start_time = time.time()
+    y_pred = model.predict(X_test, prediction_type='Class')  # Указываем prediction_type='Class' для одномерного массива
+    y_pred = y_pred.flatten()  # Убедимся, что массив одномерный
+    y_proba = model.predict_proba(X_test) if save_proba else None
+    inference_time = time.time() - start_time
+    logger.info(f"✅ Предсказания выполнены, время инференса: {inference_time:.2f} секунд")
+except Exception as e:
+    logger.error(f"❌ Ошибка предсказаний: {e}")
+    exit(1)
+
+# --- Вычисление метрик ---
+def calculate_metrics(y_true, y_pred, y_proba=None):
+    metrics = {}
+    average_method = common_config.get("average_method", "weighted")
+
+    # Accuracy
+    if "accuracy" in metrics_config:
+        metrics["accuracy"] = accuracy_score(y_true, y_pred)
+
+    # Precision, Recall, F1 (weighted)
+    if "precision" in metrics_config:
+        metrics["precision"] = precision_score(y_true, y_pred, average=average_method, zero_division=0)
+    if "recall" in metrics_config:
+        metrics["recall"] = recall_score(y_true, y_pred, average=average_method, zero_division=0)
+    if "f1_score" in metrics_config:
+        metrics["f1_score"] = f1_score(y_true, y_pred, average=average_method, zero_division=0)
+
+    # Balanced Accuracy
+    if "balanced_accuracy" in metrics_config:
+        metrics["balanced_accuracy"] = balanced_accuracy_score(y_true, y_pred)
+
+    # Macro metrics
+    if "macro_precision" in metrics_config:
+        metrics["macro_precision"] = precision_score(y_true, y_pred, average="macro", zero_division=0)
+    if "macro_recall" in metrics_config:
+        metrics["macro_recall"] = recall_score(y_true, y_pred, average="macro", zero_division=0)
+    if "macro_f1" in metrics_config:
+        metrics["macro_f1"] = f1_score(y_true, y_pred, average="macro", zero_division=0)
+
+    # Log Loss
+    if "log_loss" in metrics_config and y_proba is not None:
+        try:
+            metrics["log_loss"] = log_loss(y_true, y_proba)
+        except Exception as e:
+            logger.warning(f" Ошибка вычисления log_loss: {e}")
+
+    # Inference Time
+    metrics["inference_time"] = inference_time
+    return {k: float(v) for k, v in metrics.items()}  # Преобразуем в Python-скаляры
+
+# --- Расчёт метрик ---
+try:
+    logger.info(" Расчёт метрик")
+    metrics = calculate_metrics(y_test, y_pred, y_proba)
+    logger.info("✅ Метрики рассчитаны")
+except Exception as e:
+    logger.error(f"❌ Ошибка расчёта метрик: {e}")
+    exit(1)
+
+# --- Сохранение метрик ---
+try:
+    logger.info(" Сохранение метрик")
+    metrics_path = test_config["metrics_path"]
+    for fmt in output_formats:
+        if fmt == "yaml":
+            with open(metrics_path, "w") as f:
+                yaml.dump(metrics, f)
+                logger.info(f" Метрики сохранены в YAML: {metrics_path}")
+        elif fmt == "json":
+            with open(metrics_path.replace(".yaml", ".json"), "w") as f:
+                json.dump(metrics, f)
+                logger.info(f" Метрики сохранены в JSON: {metrics_path.replace('.yaml', '.json')}")
+        elif fmt == "txt":
+            with open(metrics_path.replace(".yaml", ".txt"), "w") as f:
+                f.write(str(metrics))
+                logger.info(f" Метрики сохранены в TXT: {metrics_path.replace('.yaml', '.txt')}")
+        elif fmt == "html":
+            with open(metrics_path.replace(".yaml", ".html"), "w") as f:
+                html_content = "<html><body><h1>CatBoost Test Metrics</h1><ul>"
+                for metric, value in metrics.items():
+                    html_content += f"<li>{metric}: {value}</li>"
+                html_content += "</ul></body></html>"
+                f.write(html_content)
+                logger.info(f" Метрики сохранены в HTML: {metrics_path.replace('.yaml', '.html')}")
+except Exception as e:
+    logger.error(f"❌ Ошибка сохранения метрик: {e}")
+
+# --- Матрица ошибок ---
+if "confusion_matrix" in metrics_config and save_plots:
+    try:
+        logger.info(" Построение матрицы ошибок")
+        cm = confusion_matrix(y_test, y_pred, labels=list(range(len(label_mapping))))
+        plt.figure(figsize=(14, 12))
+        sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
+                    xticklabels=[inv_label_mapping[i] for i in range(len(inv_label_mapping))],
+                    yticklabels=[inv_label_mapping[i] for i in range(len(inv_label_mapping))])
+        plt.title("Confusion Matrix for CatBoost")
+        plt.xlabel("Predicted")
+        plt.ylabel("True")
+        plt.tight_layout()
+        plt.savefig(test_config["confusion_matrix_path"], format=plot_format, dpi=300)
+        plt.close()
+        logger.info(f"✅ Матрица ошибок сохранена в {test_config['confusion_matrix_path']}")
+    except Exception as e:
+        logger.error(f"❌ Ошибка построения матрицы ошибок: {e}")
+
+# --- ROC-кривые ---
+if save_plots and y_proba is not None:
+    try:
+        logger.info(" Построение ROC-кривых")
+        classes = ['UDPLag', 'DrDoS_DNS', 'Web Attack']
+        class_ids = [label_mapping[c] for c in classes]
+        plt.figure(figsize=(10, 8))
+        for class_id, class_name in zip(class_ids, classes):
+            fpr, tpr, _ = roc_curve(y_test == class_id, y_proba[:, class_id], drop_intermediate=False)
+            roc_auc = auc(fpr, tpr)
+            logger.info(f" ROC для {class_name}: fpr={fpr}, tpr={tpr}, AUC={roc_auc}")
+            plt.plot(fpr, tpr, label=f'{class_name} (AUC = {roc_auc:.2f})')
+        plt.plot([0, 1], [0, 1], 'k--')
+        plt.xlabel('False Positive Rate')
+        plt.ylabel('True Positive Rate')
+        plt.title('ROC Curves for CatBoost')
+        plt.legend(loc='lower right')
+        roc_path = os.path.join(report_dir, "roc_curve.png")
+        plt.savefig(roc_path, format=plot_format, dpi=300)
+        plt.close()
+        logger.info(f"✅ ROC-кривые сохранены в {roc_path}")
+    except Exception as e:
+        logger.error(f"❌ Ошибка построения ROC-кривых: {e}")
+
+# --- Примеры предсказаний ---
+try:
+    logger.info(" Сохранение примеров предсказаний")
+    classes = ['UDPLag', 'DrDoS_DNS', 'Web Attack']
+    class_ids = [label_mapping[c] for c in classes]
+    examples = []
+    for class_id in class_ids:
+        mask = y_test == class_id
+        if mask.any():
+            idx = y_test[mask].index[:5]
+            for i in range(len(idx)):
+                pos = y_test.index.get_loc(idx[i])
+                # Преобразуем numpy типы в Python типы
+                features_dict = {
+                    k: float(v) if isinstance(v, (np.floating, np.integer)) else v
+                    for k, v in X_test.iloc[pos].to_dict().items()
+                }
+                examples.append({
+                    'true_label': inv_label_mapping[int(y_test.iloc[pos])],
+                    'predicted_label': inv_label_mapping[int(y_pred[pos])],
+                    'features': features_dict
+                })
+    examples_path = os.path.join(report_dir, "predictions_examples.json")
+    with open(examples_path, 'w') as f:
+        json.dump(examples, f, indent=4)
+        logger.info(f"✅ Примеры предсказаний сохранены в {examples_path}")
+except Exception as e:
+    logger.error(f"❌ Ошибка сохранения примеров предсказаний: {e}")
+    exit(1)
+
+# --- Отчёт по классификации ---
+if "classification_report" in metrics_config and common_config.get("generate_classification_report", True):
+    try:
+        logger.info(" Генерация отчета по классификации")
+        report_dict = classification_report(
+            y_test, y_pred,
+            labels=list(range(len(label_mapping))),
+            target_names=[inv_label_mapping[i] for i in range(len(inv_label_mapping))],
+            digits=4, output_dict=True, zero_division=0
+        )
+        report_text = classification_report(
+            y_test, y_pred,
+            labels=list(range(len(label_mapping))),
+            target_names=[inv_label_mapping[i] for i in range(len(inv_label_mapping))],
+            digits=4, output_dict=False, zero_division=0
+        )
+
+        for fmt in output_formats:
+            if fmt == "txt":
+                with open(test_config["detailed_report"].replace(".html", ".txt"), "w") as f:
+                    f.write(report_text)
+                    logger.info(f" Отчёт по классификации сохранён в TXT: {test_config['detailed_report'].replace('.html', '.txt')}")
+            elif fmt == "yaml":
+                with open(test_config["detailed_report"].replace(".html", ".yaml"), "w") as f:
+                    yaml.dump(report_dict, f)
+                    logger.info(f" Отчёт по классификации сохранён в YAML: {test_config['detailed_report'].replace('.html', '.yaml')}")
+            elif fmt == "json":
+                with open(test_config["detailed_report"].replace(".html", ".json"), "w") as f:
+                    json.dump(report_dict, f)
+                    logger.info(f" Отчёт по классификации сохранён в JSON: {test_config['detailed_report'].replace('.html', '.json')}")
+            elif fmt == "html":
+                df_report = pd.DataFrame.from_dict(report_dict).T
+                styled = df_report.style.set_caption("Classification Report for CatBoost").format(precision=4)
+                with open(test_config["detailed_report"], "w") as f:
+                    f.write(styled.to_html())
+                    logger.info(f" Отчёт по классификации сохранён в HTML: {test_config['detailed_report']}")
+    except Exception as e:
+        logger.error(f"❌ Ошибка генерации отчета по классификации: {e}")
+
+# --- Важность признаков ---
+if "feature_importance" in metrics_config:
+    logger.info(f" Проверка условия для построения графика важности признаков: save_feature_importance={save_feature_importance}")
+    if save_feature_importance:
+        try:
+            logger.info(" Построение графика важности признаков")
+            feature_importance = model.get_feature_importance()
+            feature_names = X_test.columns
+            top_k = common_config.get("top_k_features", 20)
+            sorted_idx = np.argsort(feature_importance)[::-1][:top_k]
+            plt.figure(figsize=(10, 8))
+            sns.barplot(x=feature_importance[sorted_idx], y=[feature_names[i] for i in sorted_idx])
+            plt.title("Feature Importance for CatBoost")
+            plt.xlabel("Importance")
+            plt.ylabel("Feature")
+            plt.tight_layout()
+            plt.savefig(test_config["feature_importance_path"], format=plot_format, dpi=300)
+            plt.close()
+            logger.info(f"✅ График важности признаков сохранён в {test_config['feature_importance_path']}")
+        except Exception as e:
+            logger.error(f"❌ Ошибка построения графика важности признаков: {e}")
+    else:
+        logger.info(" График важности признаков не генерируется: save_feature_importance=False")
+
+# --- Сохранение сырых предсказаний ---
+if save_raw:
+    try:
+        logger.info(" Сохранение сырых предсказаний")
+        # Убедимся, что y_test и y_pred одномерные
+        pd.DataFrame({
+            "true": y_test.values.flatten(),
+            "predicted": y_pred.flatten()
+        }).to_parquet(os.path.join(report_dir, "predictions.parquet"))
+        logger.info("✅ Сырые предсказания сохранены")
+    except Exception as e:
+        logger.error(f"❌ Ошибка сохранения сырых предсказаний: {e}")
+        exit(1)
+
+# --- Сохранение вероятностей предсказаний ---
+if save_proba:
+    try:
+        logger.info(" Сохранение вероятностей предсказаний")
+        pd.DataFrame(y_proba, columns=[f"proba_class_{i}" for i in range(y_proba.shape[1])]).to_parquet(os.path.join(report_dir, "probabilities.parquet"))
+        logger.info("✅ Вероятности предсказаний сохранены")
+    except Exception as e:
+        logger.error(f"❌ Ошибка сохранения вероятностей предсказаний: {e}")
+
+# --- Завершение ---
+logger.info(" Тестирование CatBoost завершено успешно")
