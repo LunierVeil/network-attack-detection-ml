@@ -17,7 +17,7 @@ from imblearn.under_sampling import RandomUnderSampler
 from pathlib import Path
 
 # Корень проекта — директория, где лежит этот скрипт
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def resolve_config_paths(config, base_dir=PROJECT_ROOT):
     """Рекурсивно преобразует относительные пути в конфиге в абсолютные."""
@@ -264,7 +264,7 @@ def main():
     logger.info("Конфигурация загружена")
     
     # Пути и настройки
-    temp_dir = "/app/proekt/tmp/proekt_processed"
+    temp_dir = str(PROJECT_ROOT / "tmp" / "processed")
     os.makedirs(temp_dir, exist_ok=True)
     
     expected_features = (

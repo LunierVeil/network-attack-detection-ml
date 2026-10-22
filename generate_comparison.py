@@ -6,7 +6,7 @@ from sklearn.metrics import roc_auc_score, f1_score
 import time
 
 # Путь к директории с отчетами
-reports_base_dir = "/app/proekt/reports"
+reports_base_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports")
 
 # Список моделей
 models = ["xgboost", "lightgbm", "catboost", "random_forest"]

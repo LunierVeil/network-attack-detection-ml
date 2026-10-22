@@ -34,7 +34,7 @@ label_mapping = {
 id_to_label = {v: k for k, v in label_mapping.items()}
 
 # --- Пути к данным ---
-base_path = "/proekt/data/processed"
+base_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "processed")
 train_path = os.path.join(base_path, "train", "y_train.parquet")
 test_path = os.path.join(base_path, "test", "y_test.parquet")
 
