@@ -1,4 +1,5 @@
 import os
+import time
 import logging
 import yaml
 import pandas as pd
@@ -12,6 +13,16 @@ logging.basicConfig(
     format='%(asctime)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger('XGBoost Trainer')
+
+def _save_training_time(config, model_name, seconds):
+    """Сохраняет реальное время обучения в reports/<model>/training_time.json."""
+    import json
+    report_dir = config["paths"]["reports"][model_name]
+    os.makedirs(report_dir, exist_ok=True)
+    with open(os.path.join(report_dir, "training_time.json"), "w") as f:
+        json.dump({"model": model_name, "training_time_s": round(seconds, 2)}, f)
+    logger.info(f" Время обучения {model_name}: {seconds/60:.1f} мин")
+
 
 # --- Загрузка конфигурации из config.yaml ---
 try:
@@ -177,74 +188,72 @@ try:
         "colsample_bytree": [0.6, 0.8, 1.0]
     }
     
-    best_score = float("inf")
     best_params = params.copy()
+    _t0 = time.perf_counter()
+    # Перебор гиперпараметров (81 комбинация x 3 фолда) очень долгий,
+    # поэтому включается флагом training.xgboost.grid_search в config.yaml
+    if train_config.get("grid_search", False):
+        logger.info(" Перебор гиперпараметров включён (grid_search: true)")
+        best_score = float("inf")
+        best_params = params.copy()
     
-    for max_depth in param_grid["max_depth"]:
-        for learning_rate in param_grid["learning_rate"]:
-            for subsample in param_grid["subsample"]:
-                for colsample_bytree in param_grid["colsample_bytree"]:
-                    # Обновляем параметры для текущей итерации
-                    current_params = params.copy()
-                    current_params.update({
-                        "max_depth": max_depth,
-                        "learning_rate": learning_rate,
-                        "subsample": subsample,
-                        "colsample_bytree": colsample_bytree
-                    })
+        for max_depth in param_grid["max_depth"]:
+            for learning_rate in param_grid["learning_rate"]:
+                for subsample in param_grid["subsample"]:
+                    for colsample_bytree in param_grid["colsample_bytree"]:
+                        # Обновляем параметры для текущей итерации
+                        current_params = params.copy()
+                        current_params.update({
+                            "max_depth": max_depth,
+                            "learning_rate": learning_rate,
+                            "subsample": subsample,
+                            "colsample_bytree": colsample_bytree
+                        })
                     
-                    # Выполняем кросс-валидацию на GPU
-                    cv_results = xgb.cv(
-                        params=current_params,
-                        dtrain=train_dmatrix,
-                        num_boost_round=train_config.get("n_estimators", 1000),
-                        nfold=3,
-                        metrics="mlogloss",
-                        early_stopping_rounds=50,
-                        verbose_eval=False
-                    )
+                        # Выполняем кросс-валидацию на GPU
+                        cv_results = xgb.cv(
+                            params=current_params,
+                            dtrain=train_dmatrix,
+                            num_boost_round=train_config.get("n_estimators", 1000),
+                            nfold=3,
+                            metrics="mlogloss",
+                            early_stopping_rounds=50,
+                            verbose_eval=False
+                        )
                     
-                    # Средняя ошибка на последней итерации
-                    mean_mlogloss = cv_results["test-mlogloss-mean"].iloc[-1]
-                    logger.info(f" Параметры: max_depth={max_depth}, learning_rate={learning_rate}, subsample={subsample}, colsample_bytree={colsample_bytree}")
-                    logger.info(f" Средний mlogloss на кросс-валидации: {mean_mlogloss:.4f}")
+                        # Средняя ошибка на последней итерации
+                        mean_mlogloss = cv_results["test-mlogloss-mean"].iloc[-1]
+                        logger.info(f" Параметры: max_depth={max_depth}, learning_rate={learning_rate}, subsample={subsample}, colsample_bytree={colsample_bytree}")
+                        logger.info(f" Средний mlogloss на кросс-валидации: {mean_mlogloss:.4f}")
                     
-                    # Обновляем лучшие параметры, если текущий результат лучше
-                    if mean_mlogloss < best_score:
-                        best_score = mean_mlogloss
-                        best_params = current_params.copy()
-                        logger.info(f"✅ Новый лучший mlogloss: {best_score:.4f}")
-                        logger.info(f"✅ Лучшие параметры: {best_params}")
+                        # Обновляем лучшие параметры, если текущий результат лучше
+                        if mean_mlogloss < best_score:
+                            best_score = mean_mlogloss
+                            best_params = current_params.copy()
+                            logger.info(f"✅ Новый лучший mlogloss: {best_score:.4f}")
+                            logger.info(f"✅ Лучшие параметры: {best_params}")
     
+    else:
+        logger.info(" Перебор гиперпараметров выключен, используются параметры из config.yaml")
+
     # Обучение финальной модели на GPU с лучшими параметрами
     logger.info(" Обучение финальной модели на GPU")
     model = xgb.train(
         params=best_params,
         dtrain=train_dmatrix,
         num_boost_round=train_config.get("n_estimators", 1000),
-        verbose_eval=train_config.get("verbosity", 100),
+        evals=[(train_dmatrix, "train")],
+        verbose_eval=50,  # прогресс каждые 50 деревьев, чтобы было видно, что обучение идёт
     )
     logger.info("✅ Обучение успешно завершено")
     logger.info(f" Обучено {model.num_boosted_rounds()} деревьев")
+    _save_training_time(config, "xgboost", time.perf_counter() - _t0)
     
 except Exception as e:
     logger.error(f"❌ Ошибка обучения модели: {e}")
-    logger.warning(" Попытка переключиться на CPU и повторить обучение")
-    params["device"] = "cpu"
-    params["tree_method"] = "hist"
-    params["nthread"] = -1
-    try:
-        model = xgb.train(
-            params=params,
-            dtrain=train_dmatrix,
-            num_boost_round=train_config.get("n_estimators", 1000),
-            verbose_eval=train_config.get("verbosity", 100),
-        )
-        logger.info("✅ Обучение на CPU успешно завершено")
-        logger.info(f" Обучено {model.num_boosted_rounds()} деревьев")
-    except Exception as cpu_error:
-        logger.error(f"❌ Ошибка обучения на CPU: {cpu_error}")
-        exit(1)
+    logger.error(" Обучение остановлено. Раньше здесь был тихий переход на CPU с другими параметрами,")
+    logger.error(" из-за чего было непонятно, какая модель сохранилась. Проверь GPU / драйвер и запусти снова.")
+    exit(1)
 
 # --- Сохранение модели ---
 try:

@@ -1,4 +1,5 @@
 import os
+import time
 import logging
 import yaml
 import pandas as pd
@@ -27,6 +28,16 @@ logger.addHandler(console_handler)
 file_handler = logging.FileHandler(os.path.join(log_dir, "train_lightgbm.log"), mode='a', encoding='utf-8')
 file_handler.setFormatter(formatter)
 logger.addHandler(file_handler)
+
+def _save_training_time(config, model_name, seconds):
+    """Сохраняет реальное время обучения в reports/<model>/training_time.json."""
+    import json
+    report_dir = config["paths"]["reports"][model_name]
+    os.makedirs(report_dir, exist_ok=True)
+    with open(os.path.join(report_dir, "training_time.json"), "w") as f:
+        json.dump({"model": model_name, "training_time_s": round(seconds, 2)}, f)
+    logger.info(f" Время обучения {model_name}: {seconds/60:.1f} мин")
+
 
 # --- Загрузка конфигурации из config.yaml ---
 try:
@@ -165,6 +176,7 @@ val_data = lgb.Dataset(X_val, label=y_val, reference=train_data, categorical_fea
 # --- Обучение модели с early stopping ---
 logger.info(" Начало обучения модели LightGBM")
 try:
+    _t0 = time.perf_counter()
     model = lgb.train(
         params,
         train_data,
@@ -176,6 +188,7 @@ try:
         ]
     )
     logger.info("✅ Обучение успешно завершено")
+    _save_training_time(config, "lightgbm", time.perf_counter() - _t0)
 except Exception as e:
     logger.error(f"❌ Ошибка обучения модели: {e}")
     exit(1)

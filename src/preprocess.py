@@ -87,8 +87,11 @@ def load_config(config_path: str = "config.yaml") -> dict:
         with open(config_path, "r", encoding="utf-8") as f:
             raw_config = yaml.safe_load(f)
         
-        # 🔑 Превращаем все относительные пути в абсолютные
-        return resolve_config_paths(raw_config)
+        # Абсолютными делаем только пути из секции paths.
+        # Раньше резолвился весь конфиг, и признаки со слэшем ("Flow Bytes/s")
+        # превращались в пути и молча выкидывались из данных.
+        raw_config["paths"] = resolve_config_paths(raw_config["paths"])
+        return raw_config
     except Exception as e:
         logger.error(f"Ошибка загрузки конфига: {e}")
         raise
@@ -226,35 +229,49 @@ def balance_classes(
         if len(non_numeric) > 0:
             raise ValueError(f"Non-numeric columns found: {list(non_numeric)}")
         
-        # Корректировка smote_strategy (нельзя уменьшить класс через SMOTE)
         class_counts = pd.Series(y).value_counts().to_dict()
-        for cls, target in list(smote_strategy.items()):
-            original = class_counts.get(cls, 0)
-            if target < original:
-                logger.warning(f"SMOTE: цель для класса {cls} ({target}) < исходного ({original}). Используем {original}.")
-                smote_strategy[cls] = original
-        
         logger.info(f"Распределение до балансировки: {class_counts}")
-        
-        # SMOTE (oversampling)
-        smote = SMOTE(sampling_strategy=smote_strategy, random_state=42)
-        X_resampled, y_resampled = smote.fit_resample(X, y)
-        logger.info(f"После SMOTE: {pd.Series(y_resampled).value_counts().to_dict()}")
-        
-        # RandomUnderSampler (опционально)
+
+        X_resampled, y_resampled = X, y
+
+        # 1) RandomUnderSampler: сначала урезаем крупные классы (меньше памяти и быстрее для SMOTE)
         if undersample_strategy:
-            undersampler = RandomUnderSampler(
-                sampling_strategy=undersample_strategy, 
-                random_state=42
-            )
+            under = {
+                cls: min(int(target), class_counts[cls])
+                for cls, target in undersample_strategy.items() if cls in class_counts
+            }
+            under.update({c: n for c, n in class_counts.items() if c not in under})
+            undersampler = RandomUnderSampler(sampling_strategy=under, random_state=42)
             X_resampled, y_resampled = undersampler.fit_resample(X_resampled, y_resampled)
             logger.info(f"После undersampling: {pd.Series(y_resampled).value_counts().to_dict()}")
-        
+
+        # 2) SMOTE: только присутствующие классы, цель не меньше текущего размера
+        counts_now = pd.Series(y_resampled).value_counts().to_dict()
+        absent = [c for c in smote_strategy if c not in counts_now]
+        if absent:
+            logger.warning(f"Классы из конфига отсутствуют в данных, пропущены: {absent}")
+        # Классы, которые только что урезали, SMOTE не трогает
+        # (иначе цели из smote_ratio, например 4 млн для DrDoS_DNS, раздули бы их обратно)
+        undersampled = set(undersample_strategy or {})
+        smote_target = {
+            cls: counts_now[cls] if cls in undersampled else max(int(target), counts_now[cls])
+            for cls, target in smote_strategy.items() if cls in counts_now
+        }
+        missing_cfg = [c for c in counts_now if c not in smote_target]
+        if missing_cfg:
+            logger.warning(f"Классы без цели SMOTE в конфиге (оставлены как есть): {missing_cfg}")
+            smote_target.update({c: counts_now[c] for c in missing_cfg})
+
+        smote = SMOTE(sampling_strategy=smote_target, random_state=42)
+        X_resampled, y_resampled = smote.fit_resample(X_resampled, y_resampled)
+        logger.info(f"После SMOTE: {pd.Series(y_resampled).value_counts().to_dict()}")
+
         return X_resampled, y_resampled
         
     except Exception as e:
-        logger.warning(f"Балансировка не применена: {e}. Используем исходные данные.")
-        return X, y
+        # Раньше ошибка глоталась и пайплайн молча шёл без балансировки
+        logger.error(f"Балансировка упала: {e}")
+        raise
 
 
 # ==================== MAIN PIPELINE ====================
@@ -321,16 +338,32 @@ def main():
                 lambda x: 'Web Attack' if any(p in str(x) for p in web_attack_patterns) else x
             )
             
-            # Маппинг неизвестных меток
+            # Альтернативные названия меток -> каноничные
+            label_aliases = config["features"].get("label_aliases", {}) or {}
+            if label_aliases:
+                df[label_col] = df[label_col].replace(label_aliases)
+
+            # Метки, которые явно выкидываем
+            drop_labels = config["features"].get("drop_labels", []) or []
+            drop_mask = df[label_col].isin(drop_labels)
+            if drop_mask.any():
+                logger.info(f"Удалены строки с метками {drop_labels} в {file_name}: {int(drop_mask.sum())}")
+                df = df[~drop_mask]
+
+            # Неизвестные метки: логируем с количеством и удаляем (раньше молча уходили в 'Web Attack')
             label_mapping = config["features"]["label_mapping"]
             unknown_mask = ~df[label_col].isin(label_mapping.keys())
             if unknown_mask.any():
-                unknown_vals = df.loc[unknown_mask, label_col].unique()
-                logger.warning(f"Неизвестные метки в {file_name}: {unknown_vals}. Заменено на 'Web Attack'.")
-                df.loc[unknown_mask, label_col] = 'Web Attack'
-            
+                unknown_counts = df.loc[unknown_mask, label_col].value_counts().to_dict()
+                logger.warning(f"Неизвестные метки в {file_name} удалены: {unknown_counts}")
+                df = df[~unknown_mask]
+
+            if df.empty:
+                logger.warning(f"После фильтрации меток {file_name} пуст, пропускаем")
+                continue
+
             # Применение маппинга и разделение X/y
-            y = df[label_col].map(label_mapping).fillna(17).astype(int)
+            y = df[label_col].map(label_mapping).astype(int)
             X = df.drop(columns=[label_col])
             X = X[[col for col in X.columns if col in expected_features]]
             

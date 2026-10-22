@@ -11,13 +11,17 @@ reports_base_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rep
 # Список моделей
 models = ["xgboost", "lightgbm", "catboost", "random_forest"]
 
-# Время обучения (в секундах) на основе ваших данных
-training_times = {
-    "xgboost": 54000,      # 15 часов
-    "lightgbm": 1200,      # 20 минут
-    "catboost": 10800,     # 3 часа
-    "random_forest": 600   # 10 минут
-}
+# Время обучения берётся из reports/<model>/training_time.json,
+# который пишет каждый train-скрипт (раньше здесь были захардкоженные значения)
+import json
+def load_training_time(model):
+    path = os.path.join(reports_base_dir, model, "training_time.json")
+    try:
+        with open(path) as f:
+            return json.load(f)["training_time_s"]
+    except FileNotFoundError:
+        print(f"Training time for {model} not found at {path}")
+        return None
 
 # Инициализация списка для хранения результатов
 results = []
@@ -89,7 +93,7 @@ for model in models:
         "accuracy": accuracy,
         "macro_f1": macro_f1,
         "roc_auc_ovr": roc_auc_ovr,
-        "training_time (s)": training_times[model],
+        "training_time (s)": load_training_time(model),
         "inference_time (s)": inference_time
     })
 

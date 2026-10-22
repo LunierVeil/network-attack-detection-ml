@@ -52,6 +52,8 @@ preprocessing:
     4: 300000 # Syn
     5: 50000 # DDoS
     11: 50000 # DoS Hulk
+    15: 300000 # UDPLag
+    16: 300000 # UDP
   test_size: 0.2
   random_state: 42
   drop_duplicates: false
@@ -71,6 +73,7 @@ training:
     early_stopping_rounds: 50
     batch_size: 4096
   xgboost:
+    grid_search: false   # true - перебор 81 комбинации гиперпараметров (очень долго)
     num_class: 19
     max_depth: 7
     learning_rate: 0.1
@@ -239,6 +242,13 @@ features:
     - RST Flag Count
     - ECE Flag Count
     - Bwd Packets/s
+  # Альтернативные названия меток в исходных CSV -> название из label_mapping
+  label_aliases:
+    UDP-lag: UDPLag
+    DrDoS_UDP: UDP
+  # Метки, которые выкидываются (нет такого класса в модели)
+  drop_labels:
+    - WebDDoS
   label_mapping:
     BENIGN: 0
     DrDoS_DNS: 1

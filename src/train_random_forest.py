@@ -1,4 +1,5 @@
 import os
+import time
 import logging
 import yaml
 import pandas as pd
@@ -12,6 +13,16 @@ logging.basicConfig(
     format='%(asctime)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger('Random Forest Trainer')
+
+
+def _save_training_time(config, model_name, seconds):
+    """Сохраняет реальное время обучения в reports/<model>/training_time.json."""
+    import json
+    report_dir = config["paths"]["reports"][model_name]
+    os.makedirs(report_dir, exist_ok=True)
+    with open(os.path.join(report_dir, "training_time.json"), "w") as f:
+        json.dump({"model": model_name, "training_time_s": round(seconds, 2)}, f)
+    logger.info(f" Время обучения {model_name}: {seconds/60:.1f} мин")
 
 
 def main():
@@ -93,7 +104,9 @@ def main():
 
         # Создание и обучение модели
         model = RandomForestClassifier(**params)
+        _t0 = time.perf_counter()
         model.fit(X_train, y_train)
+        _save_training_time(config, "random_forest", time.perf_counter() - _t0)
         logger.info("✅ Обучение успешно завершено")
         logger.info(f" Количество деревьев: {model.n_estimators}")
 

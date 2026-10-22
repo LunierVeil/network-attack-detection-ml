@@ -1,4 +1,5 @@
 import os
+import time
 import logging
 import yaml
 import pandas as pd
@@ -11,6 +12,16 @@ logging.basicConfig(
     format='%(asctime)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger('CatBoost Trainer')
+
+
+def _save_training_time(config, model_name, seconds):
+    """Сохраняет реальное время обучения в reports/<model>/training_time.json."""
+    import json
+    report_dir = config["paths"]["reports"][model_name]
+    os.makedirs(report_dir, exist_ok=True)
+    with open(os.path.join(report_dir, "training_time.json"), "w") as f:
+        json.dump({"model": model_name, "training_time_s": round(seconds, 2)}, f)
+    logger.info(f" Время обучения {model_name}: {seconds/60:.1f} мин")
 
 # --- Загрузка конфигурации из config.yaml ---
 try:
@@ -115,8 +126,10 @@ except KeyError as e:
 logger.info(" Начало обучения модели CatBoost")
 try:
     model = CatBoostClassifier(**params)
+    _t0 = time.perf_counter()
     model.fit(train_pool)  # Без eval_set
     logger.info("✅ Обучение успешно завершено")
+    _save_training_time(config, "catboost", time.perf_counter() - _t0)
 except Exception as e:
     logger.error(f"❌ Ошибка обучения модели: {e}")
     exit(1)
