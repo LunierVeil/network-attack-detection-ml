@@ -7,9 +7,14 @@ import numpy as np
 import lightgbm as lgb
 from sklearn.model_selection import train_test_split
 
+if __package__:
+    from .training_report import save_training_time
+else:
+    from training_report import save_training_time
+
 # --- Настройка логирования ---
 # Создаём папку для логов
-log_dir = "E:/diplom/logs"
+log_dir = "logs"
 os.makedirs(log_dir, exist_ok=True)
 
 # Настройка логгера
@@ -28,16 +33,6 @@ logger.addHandler(console_handler)
 file_handler = logging.FileHandler(os.path.join(log_dir, "train_lightgbm.log"), mode='a', encoding='utf-8')
 file_handler.setFormatter(formatter)
 logger.addHandler(file_handler)
-
-def _save_training_time(config, model_name, seconds):
-    """Сохраняет реальное время обучения в reports/<model>/training_time.json."""
-    import json
-    report_dir = config["paths"]["reports"][model_name]
-    os.makedirs(report_dir, exist_ok=True)
-    with open(os.path.join(report_dir, "training_time.json"), "w") as f:
-        json.dump({"model": model_name, "training_time_s": round(seconds, 2)}, f)
-    logger.info(f" Время обучения {model_name}: {seconds/60:.1f} мин")
-
 
 # --- Загрузка конфигурации из config.yaml ---
 try:
@@ -188,7 +183,7 @@ try:
         ]
     )
     logger.info("✅ Обучение успешно завершено")
-    _save_training_time(config, "lightgbm", time.perf_counter() - _t0)
+    save_training_time(config, "lightgbm", time.perf_counter() - _t0, logger)
 except Exception as e:
     logger.error(f"❌ Ошибка обучения модели: {e}")
     exit(1)

@@ -6,16 +6,22 @@ dist/
 build/
 
 # Данные и артефакты
+/data/raw/
+/data/processed/
 data/*.csv
 data/*.parquet
 data/*.pkl
 models/
 reports/
 logs/
+/catboost_info/
+/img/class_distribution_*.png
 *.log
 
 # Виртуальное окружение
 venv/
+/.venv/
+/.venv-practice/
 .env
 .idea/
 .vscode/

@@ -7,22 +7,17 @@ import xgboost as xgb
 import numpy as np
 import subprocess
 
+if __package__:
+    from .training_report import save_training_time
+else:
+    from training_report import save_training_time
+
 # --- Настройка логирования ---
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger('XGBoost Trainer')
-
-def _save_training_time(config, model_name, seconds):
-    """Сохраняет реальное время обучения в reports/<model>/training_time.json."""
-    import json
-    report_dir = config["paths"]["reports"][model_name]
-    os.makedirs(report_dir, exist_ok=True)
-    with open(os.path.join(report_dir, "training_time.json"), "w") as f:
-        json.dump({"model": model_name, "training_time_s": round(seconds, 2)}, f)
-    logger.info(f" Время обучения {model_name}: {seconds/60:.1f} мин")
-
 
 # --- Загрузка конфигурации из config.yaml ---
 try:
@@ -247,7 +242,7 @@ try:
     )
     logger.info("✅ Обучение успешно завершено")
     logger.info(f" Обучено {model.num_boosted_rounds()} деревьев")
-    _save_training_time(config, "xgboost", time.perf_counter() - _t0)
+    save_training_time(config, "xgboost", time.perf_counter() - _t0, logger)
     
 except Exception as e:
     logger.error(f"❌ Ошибка обучения модели: {e}")
