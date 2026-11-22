@@ -22,6 +22,11 @@ from pathlib import Path
 import json
 import time
 
+if __package__:
+    from .project_io import read_parquet_labels, read_yaml_mapping
+else:
+    from project_io import read_parquet_labels, read_yaml_mapping
+
 # --- Настройка логирования ---
 logging.basicConfig(
     level=logging.INFO,
@@ -33,7 +38,7 @@ logger = logging.getLogger('CatBoost Tester')
 config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'config.yaml')
 try:
     with open(config_path, "r") as f:
-        config = yaml.safe_load(f)
+        config = read_yaml_mapping(f)
         logger.info(f" Конфигурация успешно загружена из {config_path}")
 except FileNotFoundError:
     logger.error(f"❌ Файл {config_path} не найден")
@@ -75,7 +80,7 @@ for key in ["confusion_matrix_path", "feature_importance_path", "detailed_report
 try:
     logger.info(f" Загрузка тестовых данных из {x_test_path} и {y_test_path}")
     X_test = pd.read_parquet(x_test_path)
-    y_test = pd.read_parquet(y_test_path).squeeze()
+    y_test = read_parquet_labels(y_test_path)
     logger.info(f" Загружено {X_test.shape[0]} тестовых образцов с {X_test.shape[1]} признаками")
 except Exception as e:
     logger.error(f"❌ Ошибка загрузки тестовых данных: {e}")
@@ -194,9 +199,8 @@ if "confusion_matrix" in metrics_config and save_plots:
         logger.info(" Построение матрицы ошибок")
         cm = confusion_matrix(y_test, y_pred, labels=list(range(len(label_mapping))))
         plt.figure(figsize=(14, 12))
-        sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
-                    xticklabels=[inv_label_mapping[i] for i in range(len(inv_label_mapping))],
-                    yticklabels=[inv_label_mapping[i] for i in range(len(inv_label_mapping))])
+        class_names = [inv_label_mapping[i] for i in range(len(inv_label_mapping))]
+        sns.heatmap(pd.DataFrame(cm, index=class_names, columns=class_names), annot=True, fmt="d", cmap="Blues")
         plt.title("Confusion Matrix for CatBoost")
         plt.xlabel("Predicted")
         plt.ylabel("True")
@@ -240,16 +244,14 @@ try:
     for class_id in class_ids:
         mask = y_test == class_id
         if mask.any():
-            idx = y_test[mask].index[:5]
-            for i in range(len(idx)):
-                pos = y_test.index.get_loc(idx[i])
+            for pos in np.flatnonzero(np.asarray(mask))[:5]:
                 # Преобразуем numpy типы в Python типы
                 features_dict = {
                     k: float(v) if isinstance(v, (np.floating, np.integer)) else v
                     for k, v in X_test.iloc[pos].to_dict().items()
                 }
                 examples.append({
-                    'true_label': inv_label_mapping[int(y_test.iloc[pos])],
+                    'true_label': inv_label_mapping[int(y_test.to_numpy()[pos])],
                     'predicted_label': inv_label_mapping[int(y_pred[pos])],
                     'features': features_dict
                 })
@@ -277,6 +279,8 @@ if "classification_report" in metrics_config and common_config.get("generate_cla
             target_names=[inv_label_mapping[i] for i in range(len(inv_label_mapping))],
             digits=4, output_dict=False, zero_division=0
         )
+
+        assert isinstance(report_dict, dict) and isinstance(report_text, str)
 
         for fmt in output_formats:
             if fmt == "txt":
@@ -306,7 +310,7 @@ if "feature_importance" in metrics_config:
     if save_feature_importance:
         try:
             logger.info(" Построение графика важности признаков")
-            feature_importance = model.get_feature_importance()
+            feature_importance = np.asarray(model.get_feature_importance())
             feature_names = X_test.columns
             top_k = common_config.get("top_k_features", 20)
             sorted_idx = np.argsort(feature_importance)[::-1][:top_k]
@@ -330,7 +334,7 @@ if save_raw:
         logger.info(" Сохранение сырых предсказаний")
         # Убедимся, что y_test и y_pred одномерные
         pd.DataFrame({
-            "true": y_test.values.flatten(),
+            "true": y_test.to_numpy().flatten(),
             "predicted": y_pred.flatten()
         }).to_parquet(os.path.join(report_dir, "predictions.parquet"))
         logger.info("✅ Сырые предсказания сохранены")
@@ -339,7 +343,7 @@ if save_raw:
         exit(1)
 
 # --- Сохранение вероятностей предсказаний ---
-if save_proba:
+if save_proba and y_proba is not None:
     try:
         logger.info(" Сохранение вероятностей предсказаний")
         pd.DataFrame(y_proba, columns=[f"proba_class_{i}" for i in range(y_proba.shape[1])]).to_parquet(os.path.join(report_dir, "probabilities.parquet"))

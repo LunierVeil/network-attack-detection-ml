@@ -1,11 +1,12 @@
 """Data preparation for the CIC-IDS2017 practice notebook."""
 import re
 from itertools import combinations
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
+from .project_io import read_yaml_mapping
 from .flow_csv import find_label_column, map_column_names, read_flow_chunks, read_flow_csv
 
 
@@ -67,7 +68,10 @@ def demo_indices(labels, rows, minimum_per_class, seed):
     return np.sort(np.concatenate(selected))
 
 
-def read_demo(paths, candidates, mapping, rows, minimum_per_class, seed):
+def read_demo(
+    paths: list[Path], candidates: list[str], mapping: dict,
+    rows: int, minimum_per_class: int, seed: int,
+) -> tuple[list[pd.DataFrame], list[str], list[pd.Series]]:
     # Scan only labels first. The second pass parses statistics only for selected records.
     labels, headers = [], []
     common = set(candidates)
@@ -118,10 +122,12 @@ def read_demo(paths, candidates, mapping, rows, minimum_per_class, seed):
     return frames, features, inventory
 
 
-def load_cic2017(root, *, demo_rows=None, demo_min_rows=64, seed=42):
+def load_cic2017(
+    root: Path, *, demo_rows: int | None = None, demo_min_rows: int = 64, seed: int = 42,
+) -> tuple[pd.DataFrame, list[str], pd.DataFrame, Path]:
     """Read only the configured CIC-IDS2017 files, retaining their provenance."""
     with (root / "config.yaml").open(encoding="utf-8") as stream:
-        config = yaml.safe_load(stream)
+        config = read_yaml_mapping(stream)
     directory = root / config["paths"]["raw_data"]["cic_ids_2017_pcap"]
     paths = sorted(directory.glob("*.csv"))
     if not paths:

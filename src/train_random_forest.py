@@ -8,8 +8,10 @@ from sklearn.preprocessing import OrdinalEncoder
 import joblib
 
 if __package__:
+    from .project_io import read_parquet_labels, read_yaml_mapping
     from .training_report import save_training_time
 else:
+    from project_io import read_parquet_labels, read_yaml_mapping
     from training_report import save_training_time
 
 # --- Настройка логирования ---
@@ -23,7 +25,7 @@ def main():
     try:
         # --- Загрузка конфигурации из config.yaml ---
         with open("config.yaml", "r") as f:
-            config = yaml.safe_load(f)
+            config = read_yaml_mapping(f)
             logger.info(" Конфигурация успешно загружена")
         
         # --- Получаем параметры из конфига ---
@@ -50,7 +52,7 @@ def main():
         # --- Загрузка обучающих данных ---
         logger.info(f" Загрузка обучающих данных из {x_train_path}, {y_train_path}")
         X_train = pd.read_parquet(x_train_path)
-        y_train = pd.read_parquet(y_train_path).squeeze()
+        y_train = read_parquet_labels(y_train_path)
 
         logger.info(f" Загружено {X_train.shape[0]} обучающих образцов с {X_train.shape[1]} признаками")
         logger.info(f" Уникальные классы: {sorted(y_train.unique())}")
@@ -102,7 +104,7 @@ def main():
         model.fit(X_train, y_train)
         save_training_time(config, "random_forest", time.perf_counter() - _t0, logger)
         logger.info("✅ Обучение успешно завершено")
-        logger.info(f" Количество деревьев: {model.n_estimators}")
+        logger.info(f" Количество деревьев: {len(model.estimators_)}")
 
         # --- Сохранение модели ---
         model_save_path = os.path.join(model_save_dir, "random_forest_model.joblib")
@@ -125,7 +127,7 @@ def main():
         logger.info(" Скрипт обучения Random Forest успешно завершен!")
         logger.info(f" Модель сохранена в: {model_save_path}")
         logger.info(f" Использовано ядер CPU: {train_config['n_jobs']}")
-        logger.info(f" Количество деревьев: {model.n_estimators}")
+        logger.info(f" Количество деревьев: {len(model.estimators_)}")
         
     except Exception as e:
         logger.error(f"❌ Ошибка в процессе обучения: {e}", exc_info=True)

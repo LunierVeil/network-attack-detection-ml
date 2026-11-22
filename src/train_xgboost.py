@@ -8,8 +8,10 @@ import numpy as np
 import subprocess
 
 if __package__:
+    from .project_io import read_parquet_labels, read_yaml_mapping
     from .training_report import save_training_time
 else:
+    from project_io import read_parquet_labels, read_yaml_mapping
     from training_report import save_training_time
 
 # --- Настройка логирования ---
@@ -22,7 +24,7 @@ logger = logging.getLogger('XGBoost Trainer')
 # --- Загрузка конфигурации из config.yaml ---
 try:
     with open("config.yaml", "r") as f:
-        config = yaml.safe_load(f)
+        config = read_yaml_mapping(f)
         logger.info(" Конфигурация успешно загружена")
 except FileNotFoundError:
     logger.error("❌ Файл config.yaml не найден")
@@ -62,7 +64,7 @@ os.makedirs(os.path.dirname(model_save_path), exist_ok=True)
 try:
     logger.info(f" Загрузка обучающих данных из {x_train_path}, {y_train_path}")
     X_train = pd.read_parquet(x_train_path)
-    y_train = pd.read_parquet(y_train_path).squeeze()  # Превращаем в Series
+    y_train = read_parquet_labels(y_train_path)
 
     logger.info(f" Загружено {X_train.shape[0]} обучающих образцов с {X_train.shape[1]} признаками")
     logger.info(f" Уникальные классы: {sorted(y_train.unique())}")
@@ -217,7 +219,7 @@ try:
                         )
                     
                         # Средняя ошибка на последней итерации
-                        mean_mlogloss = cv_results["test-mlogloss-mean"].iloc[-1]
+                        mean_mlogloss = pd.DataFrame(cv_results)["test-mlogloss-mean"].iloc[-1]
                         logger.info(f" Параметры: max_depth={max_depth}, learning_rate={learning_rate}, subsample={subsample}, colsample_bytree={colsample_bytree}")
                         logger.info(f" Средний mlogloss на кросс-валидации: {mean_mlogloss:.4f}")
                     

@@ -2,7 +2,6 @@
 import os
 import sys
 import logging
-import yaml
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
@@ -14,8 +13,10 @@ from imblearn.under_sampling import RandomUnderSampler
 from pathlib import Path
 
 if __package__:
+    from .project_io import read_yaml_mapping
     from .flow_csv import find_label_column, map_column_names, read_flow_chunks
 else:
+    from project_io import read_yaml_mapping
     from flow_csv import find_label_column, map_column_names, read_flow_chunks
 
 # Корень проекта — директория, где лежит этот скрипт
@@ -79,7 +80,7 @@ logger.addHandler(file_handler)
 
 
 # ==================== HELPER FUNCTIONS ====================
-def load_config(config_path: str = "config.yaml") -> dict:
+def load_config(config_path: str | Path = "config.yaml") -> dict:
     """Загружает конфигурацию из YAML-файла и резолвит пути."""
     try:
         # Если путь относительный — ищем от корня проекта
@@ -87,7 +88,7 @@ def load_config(config_path: str = "config.yaml") -> dict:
             config_path = PROJECT_ROOT / config_path
             
         with open(config_path, "r", encoding="utf-8") as f:
-            raw_config = yaml.safe_load(f)
+            raw_config = read_yaml_mapping(f)
         
         # Абсолютными делаем только пути из секции paths.
         # Раньше резолвился весь конфиг, и признаки со слэшем ("Flow Bytes/s")
@@ -175,11 +176,20 @@ def process_file(path: str, config: dict) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+def resample_flows(
+    sampler: RandomUnderSampler | SMOTE, X: pd.DataFrame, y: pd.Series,
+) -> tuple[pd.DataFrame, pd.Series]:
+    features, labels, *_ = sampler.fit_resample(X, y)
+    if not isinstance(features, pd.DataFrame) or not isinstance(labels, pd.Series):
+        raise TypeError("Балансировка должна вернуть таблицу признаков и столбец меток.")
+    return features, labels
+
+
 def balance_classes(
     X: pd.DataFrame, 
     y: pd.Series, 
     smote_strategy: dict, 
-    undersample_strategy: dict = None
+    undersample_strategy: dict | None = None
 ) -> tuple[pd.DataFrame, pd.Series]:
     """Балансирует классы с помощью SMOTE и/или RandomUnderSampler."""
     try:
@@ -206,8 +216,9 @@ def balance_classes(
                 for cls, target in undersample_strategy.items() if cls in class_counts
             }
             under.update({c: n for c, n in class_counts.items() if c not in under})
-            undersampler = RandomUnderSampler(sampling_strategy=under, random_state=42)
-            X_resampled, y_resampled = undersampler.fit_resample(X_resampled, y_resampled)
+            undersampler = RandomUnderSampler(random_state=42)
+            undersampler.set_params(sampling_strategy=under)
+            X_resampled, y_resampled = resample_flows(undersampler, X_resampled, y_resampled)
             logger.info(f"После undersampling: {pd.Series(y_resampled).value_counts().to_dict()}")
 
         # 2) SMOTE: только присутствующие классы, цель не меньше текущего размера
@@ -227,8 +238,9 @@ def balance_classes(
             logger.warning(f"Классы без цели SMOTE в конфиге (оставлены как есть): {missing_cfg}")
             smote_target.update({c: counts_now[c] for c in missing_cfg})
 
-        smote = SMOTE(sampling_strategy=smote_target, random_state=42)
-        X_resampled, y_resampled = smote.fit_resample(X_resampled, y_resampled)
+        smote = SMOTE(random_state=42)
+        smote.set_params(sampling_strategy=smote_target)
+        X_resampled, y_resampled = resample_flows(smote, X_resampled, y_resampled)
         logger.info(f"После SMOTE: {pd.Series(y_resampled).value_counts().to_dict()}")
 
         return X_resampled, y_resampled

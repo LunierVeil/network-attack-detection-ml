@@ -1,12 +1,26 @@
+from pathlib import Path
+from typing import Any, overload
+
 import pandas as pd
+from pandas.io.parsers import TextFileReader
 
 
-def read_flow_csv(path, **options):
+@overload
+def read_flow_csv(path: str | Path, *, chunksize: int, **options: Any) -> TextFileReader: ...
+
+
+@overload
+def read_flow_csv(path: str | Path, *, chunksize: None = None, **options: Any) -> pd.DataFrame: ...
+
+
+def read_flow_csv(
+    path: str | Path, *, chunksize: int | None = None, **options: Any,
+) -> pd.DataFrame | TextFileReader:
     """Read CIC flow CSV with the shared source encoding."""
-    return pd.read_csv(path, encoding="utf-8", **options)
+    return pd.read_csv(path, encoding="utf-8", chunksize=chunksize, **options)
 
 
-def read_flow_chunks(path, *, on_bad_lines="error"):
+def read_flow_chunks(path: str | Path, *, on_bad_lines="error") -> TextFileReader:
     return read_flow_csv(
         path,
         chunksize=100_000,

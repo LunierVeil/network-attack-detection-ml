@@ -5,8 +5,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 from sklearn.metrics import f1_score, roc_auc_score
+
+if __package__:
+    from .project_io import read_yaml_mapping
+else:
+    from project_io import read_yaml_mapping
 
 # Путь к директории с отчетами
 reports_base_dir = Path(__file__).resolve().parents[1] / "reports"
@@ -40,7 +44,7 @@ def main():
         # Загрузка метрик
         try:
             with open(metrics_path, "r") as f:
-                metrics = yaml.safe_load(f)
+                metrics = read_yaml_mapping(f)
         except FileNotFoundError:
             print(f"Metrics file for {model} not found at {metrics_path}")
             continue
@@ -48,15 +52,15 @@ def main():
         # Загрузка предсказаний
         try:
             predictions_df = pd.read_parquet(predictions_path)
-            y_true = predictions_df["true"].values
-            y_pred = predictions_df["predicted"].values
+            y_true = predictions_df["true"].to_numpy()
+            y_pred = predictions_df["predicted"].to_numpy()
         except FileNotFoundError:
             print(f"Predictions file for {model} not found at {predictions_path}")
             y_true = y_pred = None
 
         # Загрузка вероятностей
         try:
-            y_proba = pd.read_parquet(probabilities_path).values
+            y_proba = pd.read_parquet(probabilities_path).to_numpy()
         except FileNotFoundError:
             print(f"Probabilities file for {model} not found at {probabilities_path}")
             y_proba = None

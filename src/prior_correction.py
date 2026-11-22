@@ -22,8 +22,12 @@ import sys
 
 import numpy as np
 import pandas as pd
-import yaml
 from sklearn.metrics import accuracy_score, f1_score, precision_recall_fscore_support
+
+if __package__:
+    from .project_io import read_parquet_labels, read_yaml_mapping
+else:
+    from project_io import read_parquet_labels, read_yaml_mapping
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS = ["catboost", "xgboost", "lightgbm", "random_forest"]
@@ -51,18 +55,19 @@ def per_class(y_true, y_pred, labels):
     p, r, f, s = precision_recall_fscore_support(
         y_true, y_pred, labels=labels, zero_division=0
     )
-    return p, r, f, s
+    assert s is not None
+    return np.asarray(p), np.asarray(r), np.asarray(f), np.asarray(s)
 
 
 def main():
     with open(os.path.join(ROOT, "config.yaml"), encoding="utf-8") as f:
-        config = yaml.safe_load(f)
+        config = read_yaml_mapping(f)
     label_mapping = config["features"]["label_mapping"]
     id_to_name = {v: k for k, v in label_mapping.items()}
     n_classes = len(label_mapping)
     labels = list(range(n_classes))
 
-    y_train = pd.read_parquet(os.path.join(ROOT, config["paths"]["data_paths"]["y_train"])).squeeze()
+    y_train = read_parquet_labels(os.path.join(ROOT, config["paths"]["data_paths"]["y_train"]))
     train_counts = np.bincount(y_train.astype(int), minlength=n_classes).astype(float)
     pi_train = train_counts / train_counts.sum()
     pi_orig = load_original_priors(n_classes)
@@ -94,11 +99,11 @@ def main():
         adj /= adj.sum(axis=1, keepdims=True)
         y_after = adj.argmax(axis=1)
 
-        row = {"model": model}
+        row: dict[str, str | float] = {"model": model}
         for tag, y_pred in (("before", y_before), ("after", y_after)):
-            row[f"accuracy_{tag}"] = accuracy_score(y_true, y_pred)
-            row[f"macro_f1_{tag}"] = f1_score(y_true, y_pred, labels=labels, average="macro", zero_division=0)
-            row[f"weighted_f1_{tag}"] = f1_score(y_true, y_pred, labels=labels, average="weighted", zero_division=0)
+            row[f"accuracy_{tag}"] = float(accuracy_score(y_true, y_pred))
+            row[f"macro_f1_{tag}"] = float(f1_score(y_true, y_pred, labels=labels, average="macro", zero_division=0))
+            row[f"weighted_f1_{tag}"] = float(f1_score(y_true, y_pred, labels=labels, average="weighted", zero_division=0))
         summary.append(row)
 
         pb, rb, fb, s = per_class(y_true, y_before, labels)

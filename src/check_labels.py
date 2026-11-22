@@ -3,7 +3,11 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
-import yaml
+
+if __package__:
+    from .project_io import read_parquet_labels, read_yaml_mapping
+else:
+    from project_io import read_parquet_labels, read_yaml_mapping
 
 # --- Настройка логирования ---
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -98,7 +102,7 @@ def compare_with_original(y_balanced, y_original_path, id_to_label):
 
         # При отсутствии исходных меток используем исторические счётчики.
         if y_original_path.exists():
-            y_original = pd.read_parquet(y_original_path).squeeze()
+            y_original = read_parquet_labels(y_original_path)
             original_counts = pd.Series(y_original).value_counts().sort_index()
             logger.info(f"ℹ️ Используется распределение из файла {y_original_path}")
         else:
@@ -125,7 +129,7 @@ def compare_with_original(y_balanced, y_original_path, id_to_label):
 
 def main():
     with (PROJECT_ROOT / "config.yaml").open(encoding="utf-8") as stream:
-        config = yaml.safe_load(stream)
+        config = read_yaml_mapping(stream)
     id_to_label = {code: label for label, code in config["features"]["label_mapping"].items()}
     paths = config["paths"]["data_paths"]
     y_train_path = PROJECT_ROOT / paths["y_train"]

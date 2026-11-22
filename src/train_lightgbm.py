@@ -8,8 +8,10 @@ import lightgbm as lgb
 from sklearn.model_selection import train_test_split
 
 if __package__:
+    from .project_io import read_parquet_labels, read_yaml_mapping
     from .training_report import save_training_time
 else:
+    from project_io import read_parquet_labels, read_yaml_mapping
     from training_report import save_training_time
 
 # --- Настройка логирования ---
@@ -37,7 +39,7 @@ logger.addHandler(file_handler)
 # --- Загрузка конфигурации из config.yaml ---
 try:
     with open("config.yaml", "r") as f:
-        config = yaml.safe_load(f)
+        config = read_yaml_mapping(f)
         logger.info(" Конфигурация успешно загружена")
 except FileNotFoundError:
     logger.error("❌ Файл config.yaml не найден")
@@ -76,7 +78,7 @@ model_save_path = os.path.join(model_save_dir, "model.txt")
 try:
     logger.info(f" Загрузка данных из {x_train_path} и {y_train_path}")
     X = pd.read_parquet(x_train_path)
-    y = pd.read_parquet(y_train_path).squeeze()
+    y = read_parquet_labels(y_train_path)
     logger.info(f" Загружено {X.shape[0]} образцов с {X.shape[1]} признаками")
 except Exception as e:
     logger.error(f"❌ Ошибка загрузки данных: {e}")

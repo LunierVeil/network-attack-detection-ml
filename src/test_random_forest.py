@@ -15,6 +15,11 @@ from sklearn.metrics import (
 from sklearn.preprocessing import OrdinalEncoder
 import time
 
+if __package__:
+    from .project_io import read_parquet_labels, read_yaml_mapping
+else:
+    from project_io import read_parquet_labels, read_yaml_mapping
+
 # --- Настройка логирования ---
 logging.basicConfig(
     level=logging.INFO,
@@ -27,7 +32,7 @@ def main():
     try:
         # --- Загрузка конфигурации ---
         with open("config.yaml", "r") as f:
-            config = yaml.safe_load(f)
+            config = read_yaml_mapping(f)
             logger.info(" Конфигурация успешно загружена")
         
         # --- Получаем параметры из конфига ---
@@ -73,7 +78,7 @@ def main():
         logger.info(f" Загрузка тестовых данных из {x_test_path}, {y_test_path}")
         try:
             X_test = pd.read_parquet(x_test_path)
-            y_test = pd.read_parquet(y_test_path).squeeze()
+            y_test = read_parquet_labels(y_test_path)
             logger.info(f" Загружено {X_test.shape[0]} тестовых образцов с {X_test.shape[1]} признаками")
         except Exception as e:
             logger.error(f"❌ Ошибка загрузки данных: {e}")
@@ -160,8 +165,7 @@ def main():
                 "inference_time": float(inference_time)
             }
             # Вычисление метрик по классам
-            average_methods = ["macro", "weighted"]
-            for avg in average_methods:
+            for avg in ("macro", "weighted"):
                 metrics["precision"][avg] = float(precision_score(y_test, y_pred, average=avg, zero_division=0))
                 metrics["recall"][avg] = float(recall_score(y_test, y_pred, average=avg, zero_division=0))
                 metrics["f1_score"][avg] = float(f1_score(y_test, y_pred, average=avg, zero_division=0))
@@ -220,9 +224,8 @@ def main():
             try:
                 cm = confusion_matrix(y_test, y_pred, labels=list(range(len(label_mapping))))
                 plt.figure(figsize=(12, 10))
-                sns.heatmap(cm, annot=True, fmt='d', cmap='Blues',
-                            xticklabels=[inv_label_mapping[i] for i in range(len(inv_label_mapping))],
-                            yticklabels=[inv_label_mapping[i] for i in range(len(inv_label_mapping))])
+                class_names = [inv_label_mapping[i] for i in range(len(inv_label_mapping))]
+                sns.heatmap(pd.DataFrame(cm, index=class_names, columns=class_names), annot=True, fmt='d', cmap='Blues')
                 plt.title('Confusion Matrix for Random Forest')
                 plt.xlabel('Predicted')
                 plt.ylabel('True')
@@ -266,11 +269,9 @@ def main():
             for class_id in class_ids:
                 mask = y_test == class_id
                 if mask.any():
-                    idx = y_test[mask].index[:5]
-                    for i in range(len(idx)):
-                        pos = y_test.index.get_loc(idx[i])
+                    for pos in np.flatnonzero(np.asarray(mask))[:5]:
                         examples.append({
-                            'true_label': inv_label_mapping[int(y_test.iloc[pos])],
+                            'true_label': inv_label_mapping[int(y_test.to_numpy()[pos])],
                             'predicted_label': inv_label_mapping[y_pred[pos]],
                             'features': X_test.iloc[pos].to_dict()
                         })

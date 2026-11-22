@@ -7,8 +7,10 @@ from catboost import CatBoostClassifier, Pool
 from catboost.utils import get_gpu_device_count
 
 if __package__:
+    from .project_io import read_parquet_labels, read_yaml_mapping
     from .training_report import save_training_time
 else:
+    from project_io import read_parquet_labels, read_yaml_mapping
     from training_report import save_training_time
 
 # --- Настройка логирования ---
@@ -21,7 +23,7 @@ logger = logging.getLogger('CatBoost Trainer')
 # --- Загрузка конфигурации из config.yaml ---
 try:
     with open("config.yaml", "r") as f:
-        config = yaml.safe_load(f)
+        config = read_yaml_mapping(f)
         logger.info(" Конфигурация успешно загружена")
 except FileNotFoundError:
     logger.error("❌ Файл config.yaml не найден")
@@ -58,7 +60,7 @@ os.makedirs(os.path.dirname(model_save_path), exist_ok=True)
 try:
     logger.info(f" Загрузка данных из {x_train_path} и {y_train_path}")
     X = pd.read_parquet(x_train_path)
-    y = pd.read_parquet(y_train_path).squeeze()  # Превращаем в Series
+    y = read_parquet_labels(y_train_path)
     logger.info(f" Загружено {X.shape[0]} образцов с {X.shape[1]} признаками")
 except Exception as e:
     logger.error(f"❌ Ошибка загрузки данных: {e}")
