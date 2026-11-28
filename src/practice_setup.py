@@ -13,6 +13,48 @@ from .practice_colab import CIC2017_CSV_SHA256, download_cic2017_zip, sha256_fil
 from .project_io import read_yaml_mapping
 
 
+def setup_notebook(root: Path, *, colab: bool) -> Path:
+    """Проверяет корень, готовит зависимости и данные для текущего ноутбука.
+
+    root — путь, найденный при начальной загрузке, colab включает сетевой
+    сценарий. Возвращает проверенный абсолютный путь для загрузчика данных.
+    Ошибки подготовки выводятся в первой ячейке как короткие подсказки IPython.
+    """
+    from IPython.core.error import UsageError
+
+    root = root.resolve()
+    requirements = root / "requirements-practice.txt"
+    if not requirements.is_file() or not (root / "config.yaml").is_file():
+        raise UsageError(f"В {root} не найдены настройки практики. Проверьте PROJECT_ROOT.")
+    try:
+        installed = ensure_requirements(requirements, colab=colab)
+        data_source = prepare_cic2017(root, download=colab)
+    except subprocess.CalledProcessError:
+        raise UsageError("Не удалось установить зависимости. Проверьте вывод pip и доступ к PyPI.") from None
+    except (OSError, RuntimeError, ValueError) as error:
+        raise UsageError(str(error)) from None
+    status = "установлены" if installed else "уже готовы"
+    print(f"Зависимости {status}. Данные — {data_source}.")
+    return root
+
+
+def show_runtime(mode: str, seed: int, threads: int, iterations: int, depth: int) -> None:
+    """Печатает полученные настройки и фактические версии для журнала прогона.
+
+    mode, seed, threads, iterations и depth описывают эксперимент. Функция
+    также включает штатный вывод графиков в IPython и возвращает None.
+    """
+    from IPython import get_ipython
+
+    shell = get_ipython()
+    if shell is not None:
+        shell.run_line_magic("matplotlib", "inline")
+    print(f"Python {sys.version.split()[0]} | режим {mode} | seed={seed} | потоков CPU={threads}")
+    print(f"Итераций на модель: {iterations} | глубина: {depth}")
+    for package in ("numpy", "pandas", "scikit-learn", "xgboost", "catboost", "matplotlib", "PyYAML", "ipykernel"):
+        print(f"{package}: {version(package)}")
+
+
 def ensure_requirements(requirements: Path, *, colab: bool = False) -> bool:
     """Install the pinned requirements only when the active interpreter needs them."""
     specs = [line.split("#", 1)[0].strip() for line in requirements.read_text().splitlines()]
