@@ -6,13 +6,14 @@
 
 ### Google Colab
 
-1. Откройте [ноутбук из ветки magistracy/practice-baselines](https://colab.research.google.com/github/LunierVeil/network-attack-detection-ml/blob/magistracy/practice-baselines/notebooks/01_practice_baselines.ipynb) и подключите среду выполнения CPU.
-2. Откройте слева **Файлы** и загрузите полный исходный `MachineLearningCSV.zip` прямо в `/content/`. Дождитесь окончания загрузки. При создании новой среды архив нужно загрузить снова.
-3. Выберите **Среда выполнения → Выполнить все**. Первая ячейка проверит ZIP, при необходимости клонирует ветку, подготовит зависимости и распакует восемь CSV. Для клонирования и первой установки пакетов нужен интернет. Если Colab просит перезапустить ядро после замены библиотек, перезапустите сеанс и снова выполните все ячейки. Проверьте, что ZIP остался в `/content/`.
+1. Откройте [ноутбук в Colab](https://colab.research.google.com/drive/1uMr7kTCLyzXZR2iEB8bgGHAtCarz3qmj) или [версию из ветки magistracy/practice-baselines](https://colab.research.google.com/github/LunierVeil/network-attack-detection-ml/blob/magistracy/practice-baselines/notebooks/01_practice_baselines.ipynb). Подключите среду CPU.
+2. Выберите **Среда выполнения → Выполнить все**. Первая ячейка получает код, готовит зависимости и, если проверенных CSV ещё нет, скачивает полный ZIP (224 МиБ) в сессионное хранилище. Распаковка создаёт восемь CSV в `data/raw/cic_ids_2017_pcap/`. Для первого запуска нужен интернет.
+
+Источник данных — [CIC / University of New Brunswick](https://www.unb.ca/cic/datasets/ids-2017.html). Страница CIC ведёт на форму, поэтому для автономного запуска используется [публичное зеркало оригинального ZIP на Hugging Face](https://huggingface.co/datasets/bencorn/CICIDS2017/tree/811c007f08d693a8a8b4226c197c138391806ce6/csvs). Ревизия и SHA-256 архива зафиксированы. SHA-256 каждого CSV сверяется с файлами, использованными в исходном эксперименте.
 
 ### Локальный JupyterLab
 
-1. Подготовьте восемь CSV CIC‑IDS2017 в `data/raw/cic_ids_2017_pcap/` либо положите туда `MachineLearningCSV.zip`. Первая ячейка также ищет архив рядом с ноутбуком, в корне проекта и в `data/raw/`. Официальная страница ведёт на форму. Рабочая прямая ссылка на ZIP не подтверждена, поэтому ноутбук использует локальные файлы. [Источник CIC‑IDS2017 в Canadian Institute for Cybersecurity](https://www.unb.ca/cic/datasets/ids-2017.html).
+1. Подготовьте восемь CSV CIC‑IDS2017 в `data/raw/cic_ids_2017_pcap/` либо положите туда `MachineLearningCSV.zip`. Первая ячейка также ищет архив рядом с ноутбуком, в корне проекта и в `data/raw/`. Локальный запуск использует файлы на диске. [Источник CIC‑IDS2017 в Canadian Institute for Cybersecurity](https://www.unb.ca/cic/datasets/ids-2017.html).
 2. Для JupyterLab из **корня репозитория** настройте окружение Python 3.12 и запустите приложение.
 
    ```bash
