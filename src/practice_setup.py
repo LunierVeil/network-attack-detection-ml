@@ -68,6 +68,8 @@ def ensure_requirements(requirements: Path, *, colab: bool = False) -> bool:
 
     runtime_versions = {}
     if colab:
+        from packaging.version import Version
+
         # Colab loads these packages into its kernel before the first cell.
         runtime_versions = {
             name: current
@@ -79,6 +81,10 @@ def ensure_requirements(requirements: Path, *, colab: bool = False) -> bool:
             for name, operator, pin in pins
             if name not in runtime_versions and name not in {"jupyterlab", "nbconvert"}
         ]
+        # pandas 3.1 ожидает Bottleneck 1.5+. Обновляем только имеющуюся копию Colab.
+        bottleneck = installed("bottleneck")
+        if bottleneck is not None and Version(bottleneck) < Version("1.5.0"):
+            pins.append(("bottleneck", "==", "1.5.0"))
 
     needs_install = any(not operator or installed(name) != pin for name, operator, pin in pins)
     if needs_install:
