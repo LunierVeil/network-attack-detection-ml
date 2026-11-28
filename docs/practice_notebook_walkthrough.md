@@ -1,10 +1,10 @@
 # Построчный разбор ноутбука производственной практики
 
-Разбор следует порядку ячеек кода в [01_practice_baselines.ipynb](../notebooks/01_practice_baselines.ipynb). Номер строки отсчитывается от начала ячейки, включая комментарии и пустые строки. В таблице со строками приведены номера исходных операций после добавления комментариев. Пустые строки разделяют операции и не выполняются. Строки Markdown в ноутбуке поясняют этапы и чтение результатов.
+Разбор следует порядку ячеек кода в [01_practice_baselines.ipynb](../notebooks/01_practice_baselines.ipynb). Номер строки отсчитывается от начала ячейки, включая комментарии и пустые строки. Ниже приведены номера исходных операций после добавления комментариев. Пустые строки разделяют операции и не выполняются. Строки Markdown в ноутбуке поясняют этапы и чтение результатов.
 
 **Основные обозначения.** `X_train` и `X_test` содержат числовые признаки потоков, `y_train` и `y_test` — коды классов. `y_train_text` и `y_test_text` хранят исходные имена классов. Суффикс `_seconds` обозначает время в секундах.
 
-В ноутбуке также есть [вступительная речь и схема работы](../notebooks/01_practice_baselines.ipynb#workflow), [словарь 60 признаков](../notebooks/01_practice_baselines.ipynb#dataset), [расшифровка метрик и матриц](../notebooks/01_practice_baselines.ipynb#stage-7) и [банк из 70 вопросов](../notebooks/01_practice_baselines.ipynb#questions).
+В ноутбуке также есть [вступительная речь и схема работы](https://colab.research.google.com/drive/1uMr7kTCLyzXZR2iEB8bgGHAtCarz3qmj#scrollTo=defense-workflow), [словарь 60 признаков](https://colab.research.google.com/drive/1uMr7kTCLyzXZR2iEB8bgGHAtCarz3qmj#scrollTo=defense-dataset), [расшифровка метрик и матриц](https://colab.research.google.com/drive/1uMr7kTCLyzXZR2iEB8bgGHAtCarz3qmj#scrollTo=practice-09) и [банк из 70 вопросов](https://colab.research.google.com/drive/1uMr7kTCLyzXZR2iEB8bgGHAtCarz3qmj#scrollTo=defense-questions).
 
 ## Ячейка 1. Запуск и настройки DEMO
 
