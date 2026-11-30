@@ -19,14 +19,18 @@ from .practice_baselines import capture_day
 from .practice_colab import sha256_file
 
 
-def display_capture_tables(inventory: pd.DataFrame, directory: Path) -> pd.DataFrame:
+def display_capture_tables(
+    inventory: pd.DataFrame, directory: Path, *, show_checksums: bool = True,
+) -> pd.DataFrame:
     """Показывает контрольные суммы файлов и классы по захватам и дням.
 
     inventory — исходные счётчики по CSV, directory — папка файлов.
+    show_checksums включает отдельную таблицу хешей для технического аудита.
     Возвращает счётчики по захватам без столбца пустых меток для аудита.
     """
-    checksums = {name: sha256_file(directory / str(name)) for name in inventory.index}
-    display(pd.Series(checksums, name="SHA-256").to_frame())
+    if show_checksums:
+        checksums = {name: sha256_file(directory / str(name)) for name in inventory.index}
+        display(pd.Series(checksums, name="SHA-256").to_frame())
     capture_counts = inventory.drop(columns="<пустая метка>").sort_index(axis=1)
     with pd.option_context("display.max_columns", None):
         display(capture_counts.T)
@@ -116,13 +120,14 @@ def audit_split(
 
 def display_split(
     clean: pd.DataFrame, y_train: pd.Series, y_test: pd.Series, capture_counts: pd.DataFrame,
-    duplicate_rows: int,
+    duplicate_rows: int, *, show_checksums: bool = True,
 ) -> None:
     """Показывает исходные классы из одного CSV, распределение и хеши индексов.
 
     clean — таблица после очистки, y_train/y_test — размеченные части,
     capture_counts — счётчики захватов, duplicate_rows — число пересечений.
-    Хеши строятся из индексов в порядке разбиения. Функция возвращает None.
+    show_checksums включает хеши индексов в порядке разбиения для аудита.
+    Функция возвращает None.
     """
     single_capture = capture_counts.columns[capture_counts.gt(0).sum().eq(1)]
     print("Классы из одного CSV:", ", ".join(single_capture))
@@ -139,9 +144,10 @@ def display_split(
             [distribution, distribution.sum().to_frame().T.rename(index={0: "Всего"})]
         )
     )
-    for name, indices in [("Train моделей", y_train.index), ("Test моделей", y_test.index)]:
-        checksum = hashlib.sha256(np.asarray(indices, dtype="<i8").tobytes()).hexdigest()
-        print(f"{name}, SHA-256 индексов: {checksum}")
+    if show_checksums:
+        for name, indices in [("Train моделей", y_train.index), ("Test моделей", y_test.index)]:
+            checksum = hashlib.sha256(np.asarray(indices, dtype="<i8").tobytes()).hexdigest()
+            print(f"{name}, SHA-256 индексов: {checksum}")
 
 def measure_model_sizes(models: Mapping[str, XGBClassifier | CatBoostClassifier]) -> pd.DataFrame:
     """Принимает обученные модели по именам и возвращает таблицу размеров.

@@ -35,6 +35,8 @@ def setup_notebook(root: Path, *, colab: bool) -> Path:
         raise UsageError(str(error)) from None
     status = "установлены" if installed else "уже готовы"
     print(f"Зависимости {status}. Данные — {data_source}.")
+    if colab:
+        print("Проверка полноты и целостности CSV CIC-IDS2017 пройдена.")
     return root
 
 
