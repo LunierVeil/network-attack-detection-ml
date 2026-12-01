@@ -22,15 +22,12 @@ from .practice_colab import sha256_file
 def display_capture_tables(
     inventory: pd.DataFrame, directory: Path, *, show_checksums: bool = True,
 ) -> pd.DataFrame:
-    """Показывает контрольные суммы файлов и классы по захватам и дням.
-
-    inventory — исходные счётчики по CSV, directory — папка файлов.
-    show_checksums включает отдельную таблицу хешей для технического аудита.
-    Возвращает счётчики по захватам без столбца пустых меток для аудита.
-    """
+    """Показывает классы по CSV inventory и дням; directory задаёт папку файлов.
+    show_checksums включает хеши; возвращает счётчики захватов без пустых меток."""
     if show_checksums:
         checksums = {name: sha256_file(directory / str(name)) for name in inventory.index}
         display(pd.Series(checksums, name="SHA-256").to_frame())
+    # Убираем техническую категорию пустых меток из таблицы распределений классов.
     capture_counts = inventory.drop(columns="<пустая метка>").sort_index(axis=1)
     with pd.option_context("display.max_columns", None):
         display(capture_counts.T)
@@ -39,20 +36,15 @@ def display_capture_tables(
 
 
 def sample_checksum(raw: pd.DataFrame) -> str:
-    """Принимает DEMO-таблицу, хеширует её строки и возвращает общий SHA-256.
-
-    Фиксированный порядок байтов и исключение индекса позволяют сверять выборку между запусками.
-    """
+    """Возвращает SHA-256 строк таблицы raw без индекса и с фиксированным порядком байтов."""
+    # Фиксируем порядок байтов хешей строк и не учитываем индекс DataFrame.
     row_hashes = hash_pandas_object(raw, index=False).to_numpy(dtype="<u8")
     return hashlib.sha256(row_hashes.tobytes()).hexdigest()
 
 
 def display_cleanup(audit: pd.DataFrame, capture_counts: pd.DataFrame) -> list[str]:
-    """Показывает аудит очистки и причины исключения по каждому классу.
-
-    audit содержит счётчики дедупликации, capture_counts — исходные метки
-    по захватам. Возвращает классы, оставшиеся менее чем с двумя строками.
-    """
+    """Показывает аудит audit и исключения по исходным счётчикам capture_counts.
+    Возвращает классы, в которых после очистки осталось меньше двух строк."""
     display(audit)
     print(f"Удалено однотипных повторов: {audit['Повторы в пределах класса'].sum():,}")
     print(
@@ -75,6 +67,7 @@ def display_cleanup(audit: pd.DataFrame, capture_counts: pd.DataFrame) -> list[s
         "Web Attack - SQL Injection",
         "Web Attack - XSS",
     }
+    # Отличаем отсутствующие в исходных CSV классы от исключённых после очистки.
     absent = sorted(reference_labels - set(capture_counts.columns))
     # Один вектор нельзя распределить одновременно в train и test.
     too_rare = [str(label) for label in audit.index[audit["После очистки"] < 2]]
@@ -87,6 +80,7 @@ def display_cleanup(audit: pd.DataFrame, capture_counts: pd.DataFrame) -> list[s
         "UDP",
         "WebDDoS",
     )
+    # Метки другого датасета не подмешиваются в эксперимент CIC-IDS2017.
     exclusions = [
         (label, "Метка CIC-DDoS2019 отсутствует в исходных CSV CIC-IDS2017.")
         for label in legacy_labels
@@ -104,16 +98,17 @@ def audit_split(
     clean: pd.DataFrame, X_train: pd.DataFrame, X_test: pd.DataFrame,
     y_train: pd.Series, y_test: pd.Series,
 ) -> int:
-    """Проверяет полноту разбиения, пересечение индексов и совпадение признаков.
-
-    clean — таблица после очистки, X_train/X_test — признаки обеих частей,
-    y_train/y_test — их метки. Сверяет покрытие классов и возвращает число
-    повторяющихся векторов. Для корректного эксперимента оно равно нулю.
-    """
+    """Проверяет полноту разбиения clean, индексы X_train/X_test и метки y_train/y_test.
+    Возвращает число повторяющихся векторов; проверки требуют нулевых пересечений."""
+    # Проверяем сохранение общего числа строк очищенной выборки.
     assert len(X_train) + len(X_test) == len(clean)
+    # Индексы train и test не должны пересекаться.
     assert np.intersect1d(X_train.index, X_test.index).size == 0
+    # Обе части должны содержать один и тот же набор классов.
     assert set(y_train) == set(y_test)
+    # Считаем все повторы в объединённых признаках, включая повторы внутри каждой части.
     duplicate_rows = int(pd.concat([X_train, X_test]).duplicated(keep=False).sum())
+    # Проверка точных векторов не исключает другие утечки, например связанные потоки.
     assert duplicate_rows == 0
     return duplicate_rows
 
@@ -122,13 +117,9 @@ def display_split(
     clean: pd.DataFrame, y_train: pd.Series, y_test: pd.Series, capture_counts: pd.DataFrame,
     duplicate_rows: int, *, show_checksums: bool = True,
 ) -> None:
-    """Показывает исходные классы из одного CSV, распределение и хеши индексов.
-
-    clean — таблица после очистки, y_train/y_test — размеченные части,
-    capture_counts — счётчики захватов, duplicate_rows — число пересечений.
-    show_checksums включает хеши индексов в порядке разбиения для аудита.
-    Функция возвращает None.
-    """
+    """Показывает распределения clean, y_train/y_test, захваты и число duplicate_rows.
+    show_checksums включает хеши индексов; возвращает None."""
+    # Классы только из одного захвата объясняют ограничение группового разбиения.
     single_capture = capture_counts.columns[capture_counts.gt(0).sum().eq(1)]
     print("Классы из одного CSV:", ", ".join(single_capture))
     print(f"Строки с совпадающими векторами в train/test: {duplicate_rows}")
@@ -146,15 +137,13 @@ def display_split(
     )
     if show_checksums:
         for name, indices in [("Train моделей", y_train.index), ("Test моделей", y_test.index)]:
+            # Контрольные суммы индексов нужны для аудита воспроизводимости, а не как признаки.
             checksum = hashlib.sha256(np.asarray(indices, dtype="<i8").tobytes()).hexdigest()
             print(f"{name}, SHA-256 индексов: {checksum}")
 
 def measure_model_sizes(models: Mapping[str, XGBClassifier | CatBoostClassifier]) -> pd.DataFrame:
-    """Принимает обученные модели по именам и возвращает таблицу размеров.
-
-    Считает деревья, листья и узлы по структуре ансамблей. Размер штатного
-    файла измеряет во временном каталоге, который автоматически удаляется.
-    """
+    """Принимает обученные models по именам; возвращает таблицу деревьев, листьев и узлов.
+    Размер штатного файла модели измеряет временным экспортом."""
     model_sizes = []
     with TemporaryDirectory() as temporary:
         for name, model in models.items():
@@ -174,6 +163,7 @@ def measure_model_sizes(models: Mapping[str, XGBClassifier | CatBoostClassifier]
                 extension = ".cbm"
 
             model_path = Path(temporary) / f"model{extension}"
+            # Экспортируем фактически обученный ансамбль в штатном формате во временный файл.
             model.save_model(str(model_path))
             model_sizes.append({
                 "Модель": name,
@@ -181,29 +171,28 @@ def measure_model_sizes(models: Mapping[str, XGBClassifier | CatBoostClassifier]
                 "Листья": leaves,
                 "Узлы": nodes,
                 "Формат": extension,
+                # Измеряем реальный файл модели, не оцениваем размер по числу итераций.
                 "Размер, байт": model_path.stat().st_size,
             })
+    # Возвращаем таблицу измерений с названиями моделей в индексе.
     return pd.DataFrame(model_sizes).set_index("Модель")
 
 def metric_table(
     scores: pd.Series, fit_seconds: Mapping[str, float], predict_seconds: Mapping[str, float],
 ) -> pd.DataFrame:
-    """Собирает итоговую таблицу Macro-F1 и времени обучения и предсказания.
-
-    scores задаёт порядок моделей, остальные аргументы — времена по имени.
-    Возвращает таблицу для показа с округлением до четырёх знаков.
-    """
+    """Объединяет оценки scores и времена fit_seconds/predict_seconds по именам моделей.
+    Возвращает таблицу в порядке scores с округлением до четырёх знаков."""
+    # Собираем таблицу из уже рассчитанных величин, не меняя обученные модели.
     return pd.DataFrame(
         {"Macro-F1": scores, "fit(), с": pd.Series(fit_seconds), "predict(), с": pd.Series(predict_seconds)}
+    # Сохраняем порядок рейтинга; округление затрагивает только отображаемую таблицу.
     ).loc[scores.index].round(4)
 
 
 def plot_confusion_matrix(name: str, matrix: NDArray, classes: NDArray) -> None:
-    """Рисует матрицу одной модели и возвращает None.
-
-    name — заголовок, matrix — абсолютные счётчики, classes — порядок меток.
-    Цвет кодирует долю в строке истинного класса, подпись показывает число потоков.
-    """
+    """Для name рисует абсолютные счётчики matrix в порядке classes; возвращает None.
+    Цвет показывает долю в строке истинного класса, подпись — число потоков."""
+    # Сумма строки — число тестовых потоков соответствующего истинного класса.
     support = matrix.sum(axis=1)
     fig, ax = plt.subplots(figsize=(11, 8))
     # Цвет кодирует долю в строке, а подписи ниже показывают исходные количества.
@@ -212,9 +201,11 @@ def plot_confusion_matrix(name: str, matrix: NDArray, classes: NDArray) -> None:
     plot.plot(
         ax=ax, cmap="Blues", xticks_rotation=60, include_values=False, colorbar=False
     )
+    # Одинаковая шкала от 0 до 1 позволяет сравнивать цвета трёх матриц.
     plot.im_.set_clim(0, 1)
     fig.colorbar(plot.im_, ax=ax, fraction=0.046, pad=0.03, label="Доля в строке")
     for i, j in zip(*np.nonzero(matrix)):
+        # Ненулевые ячейки подписываем абсолютными числами, а не нормированными долями.
         ax.text(
             j,
             i,
@@ -231,17 +222,17 @@ def plot_confusion_matrix(name: str, matrix: NDArray, classes: NDArray) -> None:
 def display_summary(
     scores: pd.Series, recalls: pd.DataFrame, matrices: Mapping[str, NDArray], strategy: str,
 ) -> None:
-    """Печатает заключение из результатов этого прогона и возвращает None.
-
-    Принимает Macro-F1, полноту с числом потоков, матрицы и стратегию разбиения.
-    Сравнивает CatBoost, перечисляет редкие классы и считает ложные тревоги BENIGN.
-    """
+    """По scores, recalls, matrices и стратегии strategy формирует вывод текущего прогона.
+    Сравнивает CatBoost и ложные тревоги BENIGN; возвращает None."""
     support = recalls["Потоков в test"].to_numpy()
     classes = recalls.index
     best = scores.index[0]
+    # Разность Macro-F1 показывает фактический эффект весов при общей методике.
     delta = scores["CatBoost с весами"] - scores["CatBoost"]
+    # Сравниваем полноту классов; это разность долей, не относительный процентный рост.
     recall_delta = recalls["CatBoost с весами"] - recalls["CatBoost"]
     gain, loss = str(recall_delta.idxmax()), str(recall_delta.idxmin())
+    # Выделяем малые поддержки: оценка редких классов чувствительна к единичным ошибкам.
     low = recalls["Потоков в test"].nsmallest(3)
 
     observations = []
@@ -258,6 +249,7 @@ def display_summary(
     rare += ". "
     if "BENIGN" in classes:
         benign = classes.to_list().index("BENIGN")
+        # Ложные тревоги — все потоки BENIGN за вычетом верно распознанных на диагонали.
         errors_plain = support[benign] - matrices["CatBoost"][benign, benign]
         errors_weighted = support[benign] - matrices["CatBoost с весами"][benign, benign]
         changes += (
@@ -277,11 +269,8 @@ def display_summary(
     )
 
 def display_timings(timings: dict[str, float]) -> None:
-    """Принимает секунды по этапам и показывает их в исходном порядке.
-
-    Округляет для показа до сотых и напоминает про паузы при ручном запуске.
-    Возвращает None.
-    """
+    """Показывает секунды timings по этапам в исходном порядке; возвращает None.
+    При пошаговом запуске общий замер включает паузы между ячейками."""
     display(pd.Series(timings, name="Секунд").to_frame().round(2))
     print("При пошаговом запуске итоговое время включает паузы между ячейками.")
 
@@ -291,13 +280,9 @@ def select_examples(
     example_class: str | None, example_count: int, row_index: int | None,
     *, compare_catboost: bool = False,
 ) -> dict[int, str]:
-    """Выбирает потоки общего test и возвращает словарь индекс → сценарий.
-
-    labels — истинные метки, predictions — прогнозы на весь test, classes —
-    имена классов. row_index имеет приоритет; далее действуют example_class
-    и example_count. По умолчанию выбираются обычный поток, редкая атака и
-    расхождение. compare_catboost нужен для локальной версии с парным разбором.
-    """
+    """По labels, predictions и classes возвращает словарь «индекс test → сценарий».
+    Приоритет: row_index, затем example_class с example_count, затем автоматический выбор."""
+    # Выбор по исходному индексу test имеет приоритет над выбором по классу.
     if row_index is not None:
         if row_index not in labels.index:
             raise ValueError("Укажите индекс, который присутствует в X_test.index.")
@@ -308,8 +293,10 @@ def select_examples(
         matches = labels.index[labels.eq(example_class)]
         if matches.empty:
             raise ValueError(f"Такого класса в test нет. Доступны: {', '.join(classes)}")
+        # Берём первые доступные строки заданного класса без случайного переотбора.
         selected = dict.fromkeys(matches[:example_count], "Выбор по классу")
     elif compare_catboost:
+        # Для парного анализа сравниваем готовые прогнозы двух CatBoost на общем test.
         different = predictions["CatBoost"].ne(predictions["CatBoost с весами"])
         disagreements = predictions.index[different]
         selected = {disagreements[0]: "CatBoost разошлись"} if not disagreements.empty else {}
@@ -321,25 +308,26 @@ def select_examples(
 
         attacks = labels[labels.ne("BENIGN")]
         if not attacks.empty:
+            # Выбираем самую редкую атаку в test; равные частоты разрешаем порядком имён.
             rare_class = str(attacks.value_counts().sort_index().idxmin())
             rare_rows = attacks.index[attacks.eq(rare_class)]
             selected[rare_rows[0]] = "Редкая атака"
 
         # Ищем разногласие по ответам на общий test, рассчитанным при оценке.
         disagreements = predictions.index[predictions.nunique(axis=1).gt(1)]
+        # Сначала ищем расхождение на потоке, ещё не включённом в стенд.
         fresh = disagreements[~disagreements.isin(list(selected))]
         if not fresh.empty:
             selected[fresh[0]] = "Модели разошлись"
         elif not disagreements.empty:
             selected[disagreements[0]] += " / Модели разошлись"
+    # Возвращаем только индексы test и сценарии; подбор параметров здесь не выполняется.
     return selected
 
 def example_table(selected: dict[int, str], labels: pd.Series) -> pd.DataFrame:
-    """Из выбранных индексов и истинных меток собирает каркас таблицы стенда.
-
-    Возвращает таблицу с тем же порядком индексов, сценарием и фактической
-    меткой. Столбцы предсказаний добавляет ячейка ноутбука.
-    """
+    """По индексам selected и меткам labels возвращает таблицу сценариев и истинных классов.
+    Сохраняет порядок индексов; прогнозы добавляются в основном ноутбуке."""
+    # Собираем таблицу из уже рассчитанных величин, не меняя обученные модели.
     return pd.DataFrame(
         {"Сценарий": pd.Series(selected), "Фактическая метка": labels.loc[list(selected)]},
         index=list(selected),

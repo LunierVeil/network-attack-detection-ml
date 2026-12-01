@@ -1,4 +1,4 @@
-"""Load the mapping and label formats shared by the project scripts."""
+"""Чтение конфигурации и форматов меток, общих для скриптов проекта."""
 
 from __future__ import annotations
 
@@ -10,9 +10,13 @@ if TYPE_CHECKING:
 
 
 def read_yaml_mapping(stream: TextIO) -> dict[str, Any]:
+    """Читает открытый поток stream как YAML; возвращает словарь со строковыми ключами.
+    Неверная структура верхнего уровня вызывает YAMLError."""
     import yaml
 
+    # Безопасно читаем YAML без создания произвольных объектов Python.
     content = yaml.safe_load(stream)
+    # Проверяем словарь верхнего уровня и строковые ключи перед обращением к настройкам.
     if not isinstance(content, dict) or not all(isinstance(key, str) for key in content):
         raise yaml.YAMLError("Ожидается YAML-словарь со строковыми ключами.")
     return content

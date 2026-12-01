@@ -1,4 +1,4 @@
-"""Download the pinned CIC-IDS2017 archive for a fresh Colab runtime."""
+"""Загрузка фиксированного архива CIC-IDS2017 для новой среды Colab."""
 
 import hashlib
 import shutil
@@ -7,6 +7,7 @@ from pathlib import Path
 from time import sleep
 from urllib.request import urlopen
 
+# Фиксированная ревизия зеркала защищает источник от незаметной смены данных.
 CIC2017_ZIP_URL = (
     "https://huggingface.co/datasets/bencorn/CICIDS2017/resolve/"
     "811c007f08d693a8a8b4226c197c138391806ce6/csvs/MachineLearningCSV.zip"
@@ -27,21 +28,28 @@ CIC2017_CSV_SHA256 = {
 
 
 def sha256_file(path: Path) -> str:
+    """Возвращает SHA-256 содержимого файла path в виде шестнадцатеричной строки."""
     with path.open("rb") as stream:
+        # Хешируем поток файла без загрузки всего содержимого в память.
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def download_cic2017_zip(destination: Path) -> None:
-    """Stream into the caller's staging folder and verify the archive before use."""
+    """Скачивает архив в destination и проверяет SHA-256 перед использованием.
+    Возвращает None при успехе; после трёх неудач выдаёт ошибку."""
     print("Скачиваю полный CIC-IDS2017 (224 МиБ) из публичного зеркала Hugging Face.", flush=True)
+    # Повторяем получение архива не более трёх раз при временных сбоях.
     for attempt in range(3):
         try:
             with urlopen(CIC2017_ZIP_URL, timeout=30) as response, destination.open("wb") as output:
+                # Передаём данные блоками по 1 МиБ, не удерживая ZIP целиком в памяти.
                 shutil.copyfileobj(response, output, length=1024 * 1024)
+            # Проверяем исходный архив перед распаковкой и использованием в эксперименте.
             if sha256_file(destination) != CIC2017_ZIP_SHA256:
                 raise ValueError("SHA-256 загруженного ZIP CIC-IDS2017 не совпал с эталоном.")
             return
         except (OSError, HTTPException, ValueError) as error:
             if attempt == 2:
                 raise RuntimeError(f"Не удалось получить проверенный архив CIC-IDS2017: {error}") from error
+            # Между повторными попытками ждём одну, затем две секунды.
             sleep(2 ** attempt)
